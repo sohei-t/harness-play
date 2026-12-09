@@ -1,0 +1,58 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #1a1208;
+  overscroll-behavior: none; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", system-ui, sans-serif;
+  color: #fff8e6;
+}
+body { display: flex; align-items: center; justify-content: center; height: 100dvh; }
+#frame {
+  position: relative;
+  /* 9:16 を画面に収める（横持ちでも中央に縦長で表示） */
+  height: min(100dvh, calc(100vw * 16 / 9));
+  width: min(100vw, calc(100dvh * 9 / 16));
+  overflow: hidden; touch-action: none;
+  box-shadow: 0 0 40px rgba(0,0,0,.6);
+}
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+#hud { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; z-index: 5; }
+#hud[hidden] { display: none; }
+.hudbtn {
+  width: 48px; height: 48px; border-radius: 14px; border: 2px solid rgba(255,230,150,.7);
+  background: rgba(40,25,5,.55); color: #ffe9a8; font-size: 18px; font-weight: 700; cursor: pointer;
+  touch-action: manipulation;
+}
+.hudbtn:active { transform: scale(.94); }
+
+.screen {
+  position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 14px; padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 50% 35%, rgba(60,35,5,.55), rgba(15,8,0,.85)); text-align: center;
+  touch-action: manipulation; overflow-y: auto;
+}
+.screen > :first-child { margin-top: auto; }
+.screen > :last-child { margin-bottom: auto; }
+@media (max-height: 520px) { .screen { gap: 8px; } .howto { font-size: 11px; line-height: 1.5; } h1 { font-size: 30px; } button.big { min-height: 48px; } }
+.screen[hidden] { display: none; }
+h1 { margin: 0; font-size: clamp(34px, 11vw, 52px); line-height: 1.05; color: #ffd23f;
+  text-shadow: 0 4px 0 #8a4b00, 0 8px 20px rgba(0,0,0,.5); }
+h1 span { display: block; font-size: .6em; color: #fff3c4; }
+h2 { margin: 0; font-size: clamp(26px, 8vw, 36px); color: #ffd23f; text-shadow: 0 3px 0 #8a4b00; }
+.lead { margin: 0; font-size: 16px; line-height: 1.6; }
+.best { margin: 0; font-size: 15px; opacity: .9; }
+.best b { color: #ffd23f; font-size: 20px; }
+.result { margin: 0; font-size: 17px; line-height: 1.8; white-space: pre-line; }
+button.big, button.sub {
+  min-width: 200px; min-height: 56px; border: 0; border-radius: 999px; cursor: pointer;
+  font: inherit; font-weight: 800; font-size: 20px; color: #3a2000;
+  background: linear-gradient(#ffe36b, #ffb21f); box-shadow: 0 5px 0 #a35b00, 0 10px 20px rgba(0,0,0,.35);
+  touch-action: manipulation;
+}
+button.sub { min-height: 48px; font-size: 16px; background: linear-gradient(#fff3d0, #e9cf8f); box-shadow: 0 4px 0 #8a6a2a; }
+button:active { transform: translateY(3px); }
+.howto { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.7; opacity: .92; }
+.howto b { color: #ffe27a; }
+.howto .mouse { display: none; }
+@media (hover: hover) and (pointer: fine) { .howto .mouse { display: inline; } .howto .touch { display: none; } }

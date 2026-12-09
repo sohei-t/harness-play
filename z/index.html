@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2b1d0e">
+<title>ぶんぶん大行進</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="frame">
+  <canvas id="game" aria-label="ぶんぶん大行進 ゲーム画面"></canvas>
+
+  <div id="hud" hidden>
+    <button id="btnPause" class="hudbtn" aria-label="一時停止">❚❚</button>
+    <button id="btnMute" class="hudbtn" aria-label="音を消す">🔊</button>
+  </div>
+
+  <section id="scrTitle" class="screen">
+    <h1><span>ぶんぶん</span>大行進</h1>
+    <p class="lead">花ゲートで仲間を増やし、<br>スズメバチの大群を押し切れ！</p>
+    <p class="best">最高記録 <b id="bestScore">0</b></p>
+    <button id="btnStart" class="big">はじめる</button>
+    <ul class="howto">
+      <li><b class="touch">画面のどこでも指で左右になぞる</b><b class="mouse">ドラッグ または ← → / A D</b> で群れが動く</li>
+      <li>弾は自動で出る。数が多いほど強い</li>
+      <li>武器アイテムに触れると持ち替え</li>
+      <li><b class="touch">右上の ❚❚ で一時停止</b><b class="mouse">P キー / 右上の ❚❚ で一時停止</b></li>
+    </ul>
+  </section>
+
+  <section id="scrPause" class="screen" hidden>
+    <h2>一時停止中</h2>
+    <button id="btnResume" class="big">つづける</button>
+    <button id="btnRetryP" class="sub">このステージをやり直す</button>
+    <button id="btnTitleP" class="sub">タイトルへ</button>
+  </section>
+
+  <section id="scrClear" class="screen" hidden>
+    <h2 id="clearTitle">ステージクリア！</h2>
+    <p class="result" id="clearInfo"></p>
+    <button id="btnNext" class="big">次のステージへ</button>
+  </section>
+
+  <section id="scrAll" class="screen" hidden>
+    <h2>全ステージ制覇！</h2>
+    <p class="result" id="allInfo"></p>
+    <button id="btnAgainAll" class="big">タイトルへ</button>
+  </section>
+
+  <section id="scrOver" class="screen" hidden>
+    <h2>群れが全滅…</h2>
+    <p class="result" id="overInfo"></p>
+    <button id="btnRetry" class="big">もう一度</button>
+    <button id="btnTitleO" class="sub">タイトルへ</button>
+  </section>
+</div>
+<script src="js/rules.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/render.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
