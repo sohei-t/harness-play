@@ -14,6 +14,11 @@
   var muted = false;
   var voices = 0;
   var mgToggle = 0;          // マシンガンは 2 発に 1 回だけ鳴らす
+  var lastCritAt = -1;       // クリティカル音は 0.1 秒に 1 回まで（S-18）
+  var lastWarnAt = -1;       // 予告・毒針の発射音は同じ瞬間に何本重なっても 1 回にまとめる（同時発音の枠を守る）
+  var lastFireAt = -1;
+  var ROULETTE_DELAY = 0.3;  // ガチャの結果の音はルーレット（P-49 の 0.3 秒）が止まってから鳴らす
+  var live = [];             // 予約・再生中の短い音のノード（画面遷移で取り消す。L-3）
   var laser = null;          // 持続音のノード { osc, osc2, gain }
   var stateListener = null;
   var unlockBound = false;
@@ -85,6 +90,31 @@
   function voiceStart() { voices++; }
   function voiceEnd() { voices = Math.max(0, voices - 1); }
 
+  // 予約した音（未来の時刻に start したもの）を記録しておき、画面遷移で取り消せるようにする（L-3）
+  function track(source) {
+    var rec = { source: source };
+    live.push(rec);
+    return rec;
+  }
+  function untrack(rec) {
+    var i = live.indexOf(rec);
+    if (i >= 0) { live.splice(i, 1); }
+  }
+
+  // 予約済み・再生中の短い音をすべて止める（「次へ」「もう一度」「タイトルへ」「スタート」で前の画面の音を残さない）。
+  // 止めたノードの onended で発音枠は戻る。レーザーの持続音は setLaser が別に管理するので触らない
+  function cancelScheduled() {
+    var list = live;
+    live = [];
+    for (var i = 0; i < list.length; i++) {
+      var src = list[i].source;
+      src.onended = null;
+      voiceEnd();   // onended を外したので、発音枠はここで戻す
+      try { src.stop(0); } catch (e) { /* すでに止まっていれば何もしない */ }
+      try { src.disconnect(); } catch (e2) { /* 何もしない */ }
+    }
+  }
+
   // 単音: type 波形、f0 → f1 へ周波数を動かす、dur 秒、音量 vol、delay 秒後に開始
   // priority が true の音（ゲームオーバー・クリアの音型）は上限の判定を飛ばして必ず鳴らす。枠には数える。
   // 1 回の呼び出しで最大 11 音と有限なので、P-58 の趣旨（音が無限に積み上がらない）は守れる（Q-04）
@@ -110,7 +140,8 @@
     }
     out.connect(master);
     voiceStart();
-    osc.onended = function () { voiceEnd(); };
+    var rec = track(osc);
+    osc.onended = function () { untrack(rec); voiceEnd(); };
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
   }
@@ -132,7 +163,8 @@
     f.connect(g);
     g.connect(master);
     voiceStart();
-    src.onended = function () { voiceEnd(); };
+    var rec = track(src);
+    src.onended = function () { untrack(rec); voiceEnd(); };
     // ノイズ元は 1.0 秒。開始位置 + 長さが 1.0 を超えて途切れないようにする（Q-12）
     src.start(t0, Math.random() * Math.max(0, 1.0 - dur));
     src.stop(t0 + dur + 0.02);
@@ -159,7 +191,17 @@
   });
 
   // ---- S-05 撃破（種類で長さが違う）----
-  var kill = safe(function (kind) {
+  /** S-14: コンボの音程 = 660 Hz × 2^(min(コンボ, 48) / 48)。コンボが伸びるほど高く、最大 1 オクターブ上（SPEC の式は /24 だが説明の「1 オクターブ上」に合わせて /48 にした） */
+  function comboPitch(combo) {
+    return 660 * Math.pow(2, Math.min(Math.max(0, combo), 48) / 48);
+  }
+
+  var kill = safe(function (kind, combo) {
+    // コンボ 2 以上のとき、撃破音に短い「ピッ」を重ねる（コンボ 1 では鳴らさない）
+    if (combo >= 2 && kind !== 'boss') {
+      var f = comboPitch(combo);
+      tone('sine', f, f, 0.06, 0.15);
+    }
     if (kind === 'boss') {
       noise(1.0, 0.62, 3200, 90);
       tone('sine', 130, 38, 0.9, 0.6);
@@ -180,20 +222,57 @@
     tone('triangle', 240, 140, 0.08, 0.2);
   });
 
-  // ---- S-06 ゲート ----
-  var gate = safe(function (ev) {
-    var up = ev.after > ev.before;
-    if (!up) {
-      tone('sawtooth', 520, 190, 0.28, 0.22, 0, 2200);          // 下降
-      return;
-    }
-    if (ev.op === 'x2') {
-      tone('triangle', 660, 660, 0.12, 0.32);
-      tone('triangle', 880, 880, 0.12, 0.32, 0.07);
-      tone('triangle', 1320, 1320, 0.2, 0.34, 0.14);            // ×2 はさらに高い
+  // ---- S-12 ガチャの等級（S-06 の上昇・下降音を等級で鳴らし分ける）----
+  // ルーレットの「カチカチ」→ 0.3 秒後に結果の音。大当たりは専用ファンファーレ、当たりは上昇音、ハズレは下降音
+  function rouletteTicks() {
+    tone('square', 880, 880, 0.03, 0.1, 0, 4200);
+    tone('square', 1040, 1040, 0.03, 0.1, 0.1, 4200);
+    tone('square', 1240, 1240, 0.03, 0.1, 0.2, 4200);
+  }
+
+  function upSound(op, d) {
+    if (op === 'x2') {
+      tone('triangle', 660, 660, 0.12, 0.32, d);
+      tone('triangle', 880, 880, 0.12, 0.32, d + 0.07);
+      tone('triangle', 1320, 1320, 0.2, 0.34, d + 0.14);            // ×2 はさらに高い
     } else {
-      tone('triangle', 440, 440, 0.1, 0.3);
-      tone('triangle', 660, 660, 0.16, 0.3, 0.07);               // 上昇
+      tone('triangle', 440, 440, 0.1, 0.3, d);
+      tone('triangle', 660, 660, 0.16, 0.3, d + 0.07);               // 上昇
+    }
+  }
+
+  function jackpotFanfare(d) {
+    var notes = [523, 659, 784, 1047, 1568];                         // 上昇アルペジオ 5 音・約 0.7 秒
+    for (var i = 0; i < notes.length; i++) {
+      tone('triangle', notes[i], notes[i], 0.2, 0.34, d + i * 0.1);
+      if (i % 2 === 0 || i === 4) { tone('sine', notes[i] * 2, notes[i] * 2, 0.24, 0.16, d + i * 0.1); }
+    }
+  }
+
+  var gate = safe(function (ev) {
+    var tier = ev.tier || (ev.after > ev.before ? 'hit' : 'miss');
+    rouletteTicks();
+    var d = ROULETTE_DELAY;
+    if (tier === 'jackpot') {
+      jackpotFanfare(d);
+    } else if (tier === 'hit') {
+      upSound(ev.op, d);
+    } else {
+      tone('sawtooth', 520, 190, 0.28, 0.22, d, 2200);              // ハズレの下降
+    }
+  });
+
+  // S-13 武器ガチャ: 違う武器を引いた = S-10（取得音）／同じ武器（+15）= S-06 の上昇音
+  var wgate = safe(function (ev) {
+    rouletteTicks();
+    var d = ROULETTE_DELAY;
+    if (ev && ev.same) {
+      upSound('+', d);
+      tone('triangle', 880, 880, 0.14, 0.28, d + 0.14);
+    } else {
+      tone('triangle', 520, 520, 0.08, 0.28, d);
+      tone('triangle', 780, 780, 0.08, 0.28, d + 0.06);
+      tone('triangle', 1040, 1040, 0.16, 0.3, d + 0.12);
     }
   });
 
@@ -331,10 +410,96 @@
     if (muted) { laserStop(); }
   }
 
+  // ---- S-14 コンボの段階（倍率が上がった瞬間のきらめき）----
+  var comboUp = safe(function (mult) {
+    var base = mult >= 3 ? 1318 : (mult >= 2 ? 1047 : 880);
+    tone('sine', base, base, 0.08, 0.2);
+    tone('sine', base * 1.5, base * 1.5, 0.14, 0.2, 0.07);
+  });
+
+  // ---- S-15 フィーバー ----
+  var feverStart = safe(function () {
+    var notes = [523, 659, 784, 1047];                                // 開始ジングル（矩形波＋三角波の 4 音・0.6 秒）
+    for (var i = 0; i < notes.length; i++) {
+      tone('square', notes[i], notes[i], 0.14, 0.12, i * 0.12, 3600);
+      tone('triangle', notes[i] * 2, notes[i] * 2, 0.2, 0.26, i * 0.12);
+    }
+  });
+
+  var feverEnd = safe(function () {
+    tone('triangle', 784, 784, 0.12, 0.26);
+    tone('triangle', 523, 523, 0.22, 0.26, 0.1);                      // 短い下降 2 音
+  });
+
+  // ---- S-16 ボス ----
+  var bossWarning = safe(function () {
+    for (var i = 0; i < 3; i++) { tone('sawtooth', 110, 98, 0.3, 0.34, i * 0.42, 700); }   // WARNING の低いブザー 3 回
+  });
+
+  var bossWarn = safe(function () {
+    var t = now();
+    if (lastWarnAt >= 0 && t - lastWarnAt < 0.2) { return; }
+    lastWarnAt = t;
+    tone('square', 880, 880, 0.08, 0.16, 0, 4200);                    // 予告の警告音（880 Hz を 2 回）
+    tone('square', 880, 880, 0.08, 0.16, 0.14, 4200);
+  });
+
+  var stingFire = safe(function () {
+    var t = now();
+    if (lastFireAt >= 0 && t - lastFireAt < 0.1) { return; }
+    lastFireAt = t;
+    noise(0.12, 0.18, 5200, 1600);
+  });
+
+  // S-17 毒針の命中: 濁った下降音
+  var stingHit = safe(function () {
+    tone('sawtooth', 300, 120, 0.2, 0.3, 0, 1800);
+    noise(0.1, 0.18, 1600, 300);
+  });
+
+  // S-18 クリティカル: 高い金属音。0.1 秒に 1 回まで
+  var crit = safe(function () {
+    var t = now();
+    if (lastCritAt >= 0 && t - lastCritAt < 0.1) { return; }
+    lastCritAt = t;
+    tone('triangle', 1760, 1760, 0.05, 0.22);
+  });
+
+  // S-19 怒り: 低い咆哮
+  var enrage = safe(function () {
+    tone('sawtooth', 110, 70, 0.5, 0.4, 0, 900);
+    noise(0.5, 0.3, 1400, 200);
+  });
+
+  var summon = safe(function () {
+    tone('triangle', 330, 494, 0.16, 0.24);
+    tone('triangle', 494, 659, 0.2, 0.24, 0.12);
+  });
+
+  // ステージクリア画面で ★ が 1 つずつ弾むときの音（count 個。start 秒後から 0.3 秒おき。音程は上がっていく）
+  var stars = safe(function (count, start) {
+    var d0 = start || 0;
+    for (var i = 0; i < count; i++) {
+      var f = 880 * Math.pow(2, i * 3 / 12);
+      tone('triangle', f, f, 0.16, 0.28, d0 + i * 0.3);
+      tone('sine', f * 2, f * 2, 0.2, 0.14, d0 + i * 0.3);
+    }
+  });
+
+  // ゲームオーバー画面で「新記録！」のとき（短い明るい 3 音）
+  var newRecord = safe(function (start) {
+    var d0 = start || 0;
+    tone('triangle', 784, 784, 0.1, 0.28, d0);
+    tone('triangle', 988, 988, 0.1, 0.28, d0 + 0.1);
+    tone('triangle', 1319, 1319, 0.3, 0.3, d0 + 0.2);
+  });
+
   var api = {
     init: init, unlock: unlock, tryResume: tryResume, isRunning: isRunning,
-    setMuted: setMuted, setLaser: setLaser,
-    shot: shot, kill: kill, contact: contact, gate: gate, pick: pick, powerUp: powerUp, gameOver: gameOver, clear: clear, allClear: allClear,
+    setMuted: setMuted, setLaser: setLaser, cancelScheduled: cancelScheduled,
+    shot: shot, kill: kill, contact: contact, gate: gate, wgate: wgate, pick: pick,
+    comboPitch: comboPitch, comboUp: comboUp, feverStart: feverStart, feverEnd: feverEnd, bossWarning: bossWarning, bossWarn: bossWarn,
+    stingFire: stingFire, stingHit: stingHit, crit: crit, enrage: enrage, summon: summon, stars: stars, newRecord: newRecord, powerUp: powerUp, gameOver: gameOver, clear: clear, allClear: allClear,
     isEnabled: function () { return enabled; }
   };
   if (IS_NODE) { module.exports = api; } else { BB.audio = api; }

@@ -103,6 +103,12 @@
     thorax0: '#c98a3a', thorax1: '#7a4a14', head: '#33200c', eye: '#14100a', glint: '#ffffff',
     wing: 'rgba(235,248,255,0.78)', wingLine: 'rgba(120,160,200,0.9)', friendly: true
   };
+  // フィーバー中の金色のミツバチ（V-19）。羽の色は通常版と変える
+  var PAL_BEE_GOLD = {
+    hi: '#ffffff', mid: '#ffe14a', lo: '#d08a00', stripe: '#5a3a00', line: '#7a4a00',
+    thorax0: '#ffd070', thorax1: '#b87a1a', head: '#6a4410', eye: '#2a1a00', glint: '#ffffff',
+    wing: 'rgba(255,250,215,0.82)', wingLine: 'rgba(220,170,60,0.95)', friendly: true
+  };
   var PAL_ZAKO = {
     hi: '#ffe27a', mid: '#ff9a1f', lo: '#a33c00', stripe: '#1d0f06', line: '#2a1206',
     thorax0: '#7a4418', thorax1: '#3a1c08', head: '#e0560a', eye: '#e00000', glint: '#ffd0d0',
@@ -253,11 +259,11 @@
     }
   }
 
-  function buildBeeFrames() {
+  function buildBeeFrames(pal) {
     var frames = [];
     for (var f = 0; f < WING_FRAMES; f++) {
       var m = mk(28, 28);
-      drawInsect(m.g, PAL_BEE, f);
+      drawInsect(m.g, pal || PAL_BEE, f);
       frames.push(finish(m));
     }
     return frames;
@@ -411,14 +417,27 @@
   function buildBoss() {
     var normal = [];
     var flash = [];
+    var rage = [];
+    var rageFlash = [];
     for (var f = 0; f < WING_FRAMES; f++) {
       var m = mk(280, 104);
       drawBoss(m.g, f);
       var s = finish(m, 140, 52);
       normal.push(s);
       flash.push(whiteCopy(s));
+      // 怒りの版（V-25）: 同じ絵に赤を重ねて体色を赤く寄せる（描いた部分にだけ乗る）
+      var mr = mk(280, 104);
+      drawBoss(mr.g, f);
+      mr.g.globalCompositeOperation = 'source-atop';
+      mr.g.fillStyle = 'rgba(255,30,0,0.46)';
+      mr.g.fillRect(0, 0, 280, 104);
+      mr.g.fillStyle = 'rgba(120,0,0,0.22)';
+      mr.g.fillRect(0, 0, 280, 104);
+      var sr = finish(mr, 140, 52);
+      rage.push(sr);
+      rageFlash.push(whiteCopy(sr));
     }
-    return { normal: normal, flash: flash };
+    return { normal: normal, flash: flash, rage: rage, rageFlash: rageFlash };
   }
 
   // ------------------------------------------------------------ 影・光
@@ -601,33 +620,6 @@
     g.restore();
   }
 
-  function buildItem(weapon) {
-    var m = mk(92, 72);
-    var g = m.g;
-    drawMedallion(g, 46, 26, 19, weapon);
-    var name = weaponName(weapon);
-    g.font = '800 12px ' + FONT;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    var tw = Math.ceil(g.measureText(name).width) + 14;
-    var x0 = 46 - tw / 2;
-    g.beginPath();
-    g.moveTo(x0 + 8, 49);
-    g.arcTo(x0 + tw, 49, x0 + tw, 65, 8);
-    g.arcTo(x0 + tw, 65, x0, 65, 8);
-    g.arcTo(x0, 65, x0, 49, 8);
-    g.arcTo(x0, 49, x0 + tw, 49, 8);
-    g.closePath();
-    g.fillStyle = '#3a2208';
-    g.fill();
-    g.lineWidth = 1.5;
-    g.strokeStyle = '#ffc61a';
-    g.stroke();
-    g.fillStyle = '#fff3cf';
-    g.fillText(name, 46, 57.5);
-    return finish(m, 46, 26);
-  }
-
   function buildIcon(weapon) {
     var m = mk(40, 40);
     drawMedallion(m.g, 20, 20, 15, weapon);
@@ -640,86 +632,237 @@
     if (gate.op === '+') { return '+' + gate.n; }
     if (gate.op === '-') { return '−' + gate.n; }
     if (gate.op === 'x2') { return '×2'; }
+    if (gate.op === 'x3') { return '×3'; }
     return '÷2';
   }
 
-  function gateKey(gate) { return gate.op + '|' + (gate.n === null || gate.n === undefined ? '' : gate.n); }
+  // ------------------------------------------------------------ ガチャのパネル・生け垣・柵（V-16・V-17）
+  // 通過するまで中身は見せない。つぼみ（花ゲート）と鋼の木箱（武器ガチャゲート）は「？」だけの 1 枚絵（中身で絵を変えない）
 
-  function gatePanelPath(g) {
+  var PANEL_W = 86;      // 1 レーンのパネルの幅（レーン幅 280/3 ≈ 93.3 から両側 3.5px の隙間）
+  var PANEL_H = 40;
+  var BUD_PAD_TOP = 12;  // つぼみの飾りが板の上にはみ出す高さ
+
+  function rrect(g, x, y, w, h, r) {
     g.beginPath();
-    g.moveTo(15, 9);
-    g.arcTo(137, 9, 137, 49, 12);
-    g.arcTo(137, 49, 3, 49, 12);
-    g.arcTo(3, 49, 3, 9, 12);
-    g.arcTo(3, 9, 137, 9, 12);
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
     g.closePath();
   }
 
-  function buildGate(gate) {
-    var m = mk(140, 52);
-    var g = m.g;
-    var kind = (gate.op === 'x2') ? 'gold' : (gate.op === '+' ? 'good' : 'bad');
-    var c0 = { good: '#b8f27a', gold: '#fff08a', bad: '#ff9a9a' }[kind];
-    var c1 = { good: '#3ea63a', gold: '#ffa800', bad: '#d6283a' }[kind];
-    var edge = { good: '#1f5a1c', gold: '#7a4a00', bad: '#6a0f1c' }[kind];
-    // 板
-    gatePanelPath(g);
-    g.fillStyle = linear(g, 0, 9, 0, 49, [0, c0, 1, c1]);
-    g.fill();
-    g.save();
-    g.clip();
-    g.strokeStyle = 'rgba(255,255,255,0.22)';
-    g.lineWidth = 1.2;
-    for (var h = 0; h < 5; h++) { hex(g, 22 + h * 24, h % 2 ? 22 : 36, 12); g.stroke(); }
-    g.fillStyle = 'rgba(255,255,255,0.25)';
-    g.fillRect(0, 9, 140, 12);
-    g.restore();
-    g.lineWidth = 3;
-    g.strokeStyle = edge;
-    gatePanelPath(g);
-    g.stroke();
-    // 上辺の花
-    var petals = kind === 'bad'
-      ? ['#8a7aa0', '#d8d0e0', '#6a5a80', '#b8a8c8']
-      : ['#ff6f91', '#ffffff', '#ffd23f', '#ff9ec4'];
-    for (var i = 0; i < 7; i++) {
-      flower(g, 12 + i * 19, 9 + ((i % 2) ? 0 : -2), 6.6, petals[i % 4], kind === 'bad' ? '#4a3a5a' : '#ffb000');
-    }
-    // 文字
-    var label = gateLabel(gate);
-    g.font = '900 28px ' + FONT;
+  function questionMark(g, cx, cy, size, fill, edge) {
+    g.font = '900 ' + size + 'px ' + FONT;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    g.lineWidth = 6;
+    g.lineWidth = size * 0.2;
     g.strokeStyle = edge;
-    g.strokeText(label, 70, 30);
-    g.fillStyle = '#ffffff';
-    g.fillText(label, 70, 30);
-    if (kind === 'gold') {
-      g.fillStyle = '#fffbe0';
-      var st = [[22, 26, 4], [118, 32, 5], [34, 40, 3], [108, 20, 3]];
-      for (var s = 0; s < st.length; s++) {
-        var x = st[s][0];
-        var y = st[s][1];
-        var r = st[s][2];
-        g.beginPath();
-        g.moveTo(x, y - r * 1.6); g.lineTo(x + r * 0.5, y - r * 0.5);
-        g.lineTo(x + r * 1.6, y); g.lineTo(x + r * 0.5, y + r * 0.5);
-        g.lineTo(x, y + r * 1.6); g.lineTo(x - r * 0.5, y + r * 0.5);
-        g.lineTo(x - r * 1.6, y); g.lineTo(x - r * 0.5, y - r * 0.5);
-        g.closePath();
-        g.fill();
-      }
-    }
-    return finish(m, 70, 29);
+    g.strokeText('？', cx, cy);
+    g.fillStyle = fill;
+    g.fillText('？', cx, cy);
   }
 
-  function gateSprite(gate) {
-    var id = gateKey(gate);
-    var s = S.gates[id];
-    if (!s) { s = buildGate(gate); S.gates[id] = s; }
-    return s;
+  // つぼみのパネル: 葉で包んだ板の上にふくらんだつぼみ、真ん中に大きな「？」
+  function buildBud() {
+    var m = mk(PANEL_W + 6, PANEL_H + BUD_PAD_TOP + 4);
+    var g = m.g;
+    var ox = 3;
+    var oy = BUD_PAD_TOP;
+    var cx = ox + PANEL_W / 2;
+    rrect(g, ox, oy, PANEL_W, PANEL_H, 11);
+    g.fillStyle = linear(g, 0, oy, 0, oy + PANEL_H, [0, '#a6e86e', 1, '#3b9a38']);
+    g.fill();
+    g.save();
+    g.clip();
+    g.strokeStyle = 'rgba(255,255,255,0.2)';
+    g.lineWidth = 1.1;
+    for (var h = 0; h < 5; h++) { hex(g, ox + 12 + h * 15.5, oy + (h % 2 ? 14 : 28), 9); g.stroke(); }
+    // 中央で重なる 2 枚の葉（つぼみを包んでいる）
+    ellipse(g, cx - 17, oy + 21, 26, 11, 0.5);
+    g.fillStyle = 'rgba(40,120,50,0.5)';
+    g.fill();
+    ellipse(g, cx + 17, oy + 21, 26, 11, -0.5);
+    g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.22)';
+    g.fillRect(ox, oy, PANEL_W, 9);
+    g.restore();
+    rrect(g, ox, oy, PANEL_W, PANEL_H, 11);
+    g.lineWidth = 3;
+    g.strokeStyle = '#1f5a1c';
+    g.stroke();
+    // 上辺のつぼみ（まだ開いていない花）
+    var buds = [[ox + 14, oy + 1, 5.2], [cx, oy - 3, 7.4], [ox + PANEL_W - 14, oy + 1, 5.2]];
+    for (var i = 0; i < buds.length; i++) {
+      var bx = buds[i][0];
+      var by = buds[i][1];
+      var br = buds[i][2];
+      ellipse(g, bx, by - br * 0.4, br * 0.78, br * 1.25);
+      g.fillStyle = radial(g, bx - br * 0.25, by - br, 0.5, bx, by - br * 0.4, br * 1.3, [0, '#ffd3e0', 0.55, '#ff6f91', 1, '#c8305a']);
+      g.fill();
+      g.lineWidth = 1.4;
+      g.strokeStyle = '#7a1838';
+      g.stroke();
+      g.beginPath();
+      g.moveTo(bx - br * 0.9, by + br * 0.7);
+      g.quadraticCurveTo(bx, by - br * 0.1, bx + br * 0.9, by + br * 0.7);
+      g.fillStyle = '#3b9a38';
+      g.fill();
+      g.strokeStyle = '#1f5a1c';
+      g.stroke();
+    }
+    questionMark(g, cx, oy + PANEL_H / 2 + 1, 30, '#fff3a8', '#7a3a00');
+    return finish(m, m.w / 2, oy + PANEL_H / 2);
+  }
+
+  // 鋼色の木箱: 灰青の板に鋲・斜めの補強材・黄黒の縁取り、真ん中に「？」
+  function buildCrate() {
+    var m = mk(PANEL_W + 6, PANEL_H + 6);
+    var g = m.g;
+    var ox = 3;
+    var oy = 3;
+    var cx = ox + PANEL_W / 2;
+    rrect(g, ox, oy, PANEL_W, PANEL_H, 5);
+    g.fillStyle = linear(g, 0, oy, 0, oy + PANEL_H, [0, '#c4d3e0', 0.5, '#8aa0b4', 1, '#5b7388']);
+    g.fill();
+    g.save();
+    g.clip();
+    g.strokeStyle = 'rgba(38,52,63,0.5)';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(ox, oy + 13); g.lineTo(ox + PANEL_W, oy + 13);
+    g.moveTo(ox, oy + 27); g.lineTo(ox + PANEL_W, oy + 27);
+    g.moveTo(ox + 4, oy + PANEL_H - 3); g.lineTo(ox + PANEL_W * 0.46, oy + 3);
+    g.moveTo(ox + PANEL_W - 4, oy + PANEL_H - 3); g.lineTo(ox + PANEL_W * 0.54, oy + 3);
+    g.stroke();
+    // 下の黄黒の注意縞
+    g.fillStyle = '#26343f';
+    g.fillRect(ox, oy + PANEL_H - 6, PANEL_W, 6);
+    g.fillStyle = '#f2c14a';
+    for (var x = -6; x < PANEL_W; x += 12) {
+      g.beginPath();
+      g.moveTo(ox + x, oy + PANEL_H);
+      g.lineTo(ox + x + 6, oy + PANEL_H);
+      g.lineTo(ox + x + 12, oy + PANEL_H - 6);
+      g.lineTo(ox + x + 6, oy + PANEL_H - 6);
+      g.closePath();
+      g.fill();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.28)';
+    g.fillRect(ox, oy, PANEL_W, 5);
+    g.restore();
+    rrect(g, ox, oy, PANEL_W, PANEL_H, 5);
+    g.lineWidth = 3;
+    g.strokeStyle = '#26343f';
+    g.stroke();
+    var rivets = [[ox + 7, oy + 7], [ox + PANEL_W - 7, oy + 7], [ox + 7, oy + PANEL_H - 11], [ox + PANEL_W - 7, oy + PANEL_H - 11]];
+    for (var i = 0; i < rivets.length; i++) {
+      g.beginPath();
+      g.arc(rivets[i][0], rivets[i][1], 2.6, 0, TAU);
+      g.fillStyle = radial(g, rivets[i][0] - 0.8, rivets[i][1] - 0.8, 0.3, rivets[i][0], rivets[i][1], 2.8, [0, '#ffffff', 1, '#7d93a8']);
+      g.fill();
+      g.lineWidth = 1;
+      g.strokeStyle = '#26343f';
+      g.stroke();
+    }
+    questionMark(g, cx, oy + 18, 28, '#ffffff', '#26343f');
+    return finish(m, m.w / 2, oy + PANEL_H / 2);
+  }
+
+  // 生け垣の仕切り（道を 3 本に分ける。上端が錨・下へ 90px。V-16, P-48）
+  var HEDGE_LEN = 90;
+  function buildHedge() {
+    var m = mk(24, HEDGE_LEN + 10);
+    var g = m.g;
+    var y;
+    // 影
+    ellipse(g, 15, HEDGE_LEN / 2 + 8, 7, HEDGE_LEN / 2 + 2);
+    g.fillStyle = 'rgba(20,40,10,0.22)';
+    g.fill();
+    for (y = 5; y <= HEDGE_LEN + 2; y += 6) {
+      var wob = Math.sin(y * 0.9) * 1.4;
+      g.beginPath();
+      g.arc(12 + wob, y, 8.2 - (y > HEDGE_LEN - 14 ? (y - (HEDGE_LEN - 14)) * 0.35 : 0), 0, TAU);
+      g.fillStyle = '#2f7a2a';
+      g.fill();
+    }
+    for (y = 5; y <= HEDGE_LEN - 4; y += 6) {
+      var wob2 = Math.sin(y * 1.3 + 1) * 1.8;
+      g.beginPath();
+      g.arc(10.5 + wob2, y - 1.5, 5.6, 0, TAU);
+      g.fillStyle = (y / 6 | 0) % 2 ? '#5fb340' : '#79c752';
+      g.fill();
+    }
+    var fl = [[12, 14, '#ffffff'], [9, 40, '#ff9ec4'], [14, 66, '#ffffff'], [10, 86, '#ffd23f']];
+    for (var i = 0; i < fl.length; i++) { flower(g, fl[i][0], fl[i][1], 3.6, fl[i][2], '#ffb000'); }
+    return finish(m, 12, 0);
+  }
+
+  // 鋼の柵（武器ガチャの仕切り。上端が錨・下へ 90px）
+  function buildFence() {
+    var m = mk(24, HEDGE_LEN + 10);
+    var g = m.g;
+    ellipse(g, 15, HEDGE_LEN / 2 + 6, 6, HEDGE_LEN / 2);
+    g.fillStyle = 'rgba(20,24,30,0.28)';
+    g.fill();
+    rrect(g, 7, 0, 10, HEDGE_LEN, 4);
+    g.fillStyle = linear(g, 7, 0, 17, 0, [0, '#e4edf5', 0.5, '#9db1c4', 1, '#5b7388']);
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#26343f';
+    g.stroke();
+    g.fillStyle = '#f2c14a';
+    for (var y = 6; y < HEDGE_LEN - 8; y += 18) {
+      g.fillRect(7, y, 10, 5);
+      g.beginPath();
+      g.arc(12, y + 2.5, 1.4, 0, TAU);
+      g.fillStyle = '#26343f';
+      g.fill();
+      g.fillStyle = '#f2c14a';
+    }
+    return finish(m, 12, 0);
+  }
+
+  // ------------------------------------------------------------ 毒針・縁の光
+
+  function buildSting() {
+    var m = mk(26, 54);
+    var g = m.g;
+    g.beginPath();
+    g.moveTo(13, 52);
+    g.lineTo(21, 15);
+    g.quadraticCurveTo(21, 3, 13, 2);
+    g.quadraticCurveTo(5, 3, 5, 15);
+    g.closePath();
+    g.fillStyle = linear(g, 4, 0, 22, 0, [0, '#5a1590', 0.45, '#e8b0ff', 1, '#4a1078']);
+    g.fill();
+    g.lineWidth = 1.6;
+    g.strokeStyle = '#2a0848';
+    g.stroke();
+    g.beginPath();
+    g.moveTo(13, 6); g.lineTo(13, 40);
+    g.lineWidth = 1.4;
+    g.strokeStyle = 'rgba(255,255,255,0.7)';
+    g.stroke();
+    g.fillStyle = '#c070ff';
+    g.beginPath(); g.arc(13, 10, 3, 0, TAU); g.fill();
+    return finish(m, 13, 26);
+  }
+
+  // 画面の縁だけが光る絵（中央は透明）。180x320 を 2 倍に引き伸ばして使う（ぼけた光で良い）
+  function buildEdgeGlow(rgb) {
+    var m = mk(180, 320);
+    var g = m.g;
+    var w = 34;
+    var c0 = 'rgba(' + rgb + ',0.95)';
+    var c1 = 'rgba(' + rgb + ',0)';
+    g.fillStyle = linear(g, 0, 0, w, 0, [0, c0, 1, c1]); g.fillRect(0, 0, w, 320);
+    g.fillStyle = linear(g, 180, 0, 180 - w, 0, [0, c0, 1, c1]); g.fillRect(180 - w, 0, w, 320);
+    g.fillStyle = linear(g, 0, 0, 0, w, [0, c0, 1, c1]); g.fillRect(0, 0, 180, w);
+    g.fillStyle = linear(g, 0, 320, 0, 320 - w, [0, c0, 1, c1]); g.fillRect(0, 320 - w, 180, w);
+    return finish(m);
   }
 
   // ------------------------------------------------------------ 初期化
@@ -728,7 +871,8 @@
     try {
       var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
       SS = Math.min(3, Math.max(2, Math.ceil(dpr)));
-      S.bee = buildBeeFrames();
+      S.bee = buildBeeFrames(PAL_BEE);
+      S.beeGold = buildBeeFrames(PAL_BEE_GOLD);
       S.zako = buildEnemyFrames(PAL_ZAKO, 1.15);
       S.elite = buildEnemyFrames(PAL_ELITE, 1.7);
       S.giant = buildEnemyFrames(PAL_GIANT, 2.7);
@@ -738,8 +882,15 @@
         white: buildGlow('rgba(255,255,255,1)', 'rgba(255,255,255,0.5)', 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0)'),
         gold: buildGlow('rgba(255,250,200,1)', 'rgba(255,200,60,0.55)', 'rgba(255,150,0,0.14)', 'rgba(255,140,0,0)'),
         cyan: buildGlow('rgba(240,255,255,1)', 'rgba(90,220,255,0.55)', 'rgba(30,150,255,0.14)', 'rgba(30,140,255,0)'),
-        red: buildGlow('rgba(255,230,220,1)', 'rgba(255,70,50,0.55)', 'rgba(200,20,10,0.14)', 'rgba(200,10,0,0)')
+        red: buildGlow('rgba(255,230,220,1)', 'rgba(255,70,50,0.55)', 'rgba(200,20,10,0.14)', 'rgba(200,10,0,0)'),
+        purple: buildGlow('rgba(250,232,255,1)', 'rgba(190,90,255,0.55)', 'rgba(120,30,200,0.14)', 'rgba(100,20,180,0)')
       };
+      S.edgeGold = buildEdgeGlow('255,198,26');
+      S.bud = buildBud();
+      S.crate = buildCrate();
+      S.hedge = buildHedge();
+      S.fence = buildFence();
+      S.sting = buildSting();
       S.explosion = buildExplosion();
       S.beam = buildBeam();
       S.bullets = {
@@ -747,22 +898,8 @@
         machinegun: buildBullet('machinegun', false), machinegunGold: buildBullet('machinegun', true),
         bazooka: buildBullet('bazooka', false), bazookaGold: buildBullet('bazooka', true)
       };
-      S.items = {};
       S.icons = {};
-      ['normal', 'machinegun', 'bazooka', 'laser'].forEach(function (w) {
-        S.items[w] = buildItem(w);
-        S.icons[w] = buildIcon(w);
-      });
-      S.gates = {};
-      // ステージに出るゲートは先に焼いておく（初回表示でカクつかないように）
-      var stages = BB && BB.stages && BB.stages.STAGES;
-      if (stages) {
-        stages.forEach(function (st) {
-          st.spawns.forEach(function (sp) {
-            if (sp.type === 'gate') { gateSprite(sp.left); gateSprite(sp.right); }
-          });
-        });
-      }
+      ['normal', 'machinegun', 'bazooka', 'laser'].forEach(function (w) { S.icons[w] = buildIcon(w); });
       ready = true;
     } catch (e) {
       ready = false;
@@ -772,43 +909,142 @@
 
   // ------------------------------------------------------------ 描画
 
-  function drawGates(ctx, state) {
-    var gates = state.gates;
-    var half = 70;
-    for (var i = 0; i < gates.length; i++) {
-      var gp = gates[i];
+  // ------------------------------------------------------------ ガチャのゲートの描画（V-16・V-17）
+  // 通過前のパネルは中身を一切描かない（つぼみ・木箱の「？」の絵だけ）。中身の一覧（札）は別の関数に分けてある
+
+  var WEAPON_ORDER = ['normal', 'machinegun', 'bazooka', 'laser'];
+  var BOARD_OFF = 46;           // 札の中心はゲート中心の 46px 上（進行方向側）
+  var CHIP_W = 56;
+  var CHIP_H = 22;
+  var CHIP_GAP = 4;
+  var CHIP_COLORS = {
+    jackpot: ['#ffd23a', '#5a2e00'], hit: ['#b8ff7a', '#16400f'], miss: ['#ff8a7a', '#5a0c0c']
+  };
+  var boardCache = (typeof WeakMap === 'function') ? new WeakMap() : null;   // lanes 配列 → 札の中身（毎コマ作り直さない）
+
+  function bounds() { return config.LANE_BOUNDS; }
+
+  function drawDividers(ctx, list, strip) {
+    for (var i = 0; i < list.length; i++) {
+      var gp = list[i];
       if (gp.resolved) { continue; }
-      if (ready) {
-        blit(ctx, gateSprite(gp.left), config.ROAD_LEFT + half, gp.y);
-        blit(ctx, gateSprite(gp.right), config.ROAD_CENTER + half, gp.y);
-      } else {
-        ctx.fillStyle = '#4c9a3a';
-        ctx.fillRect(config.ROAD_LEFT + 3, gp.y - 20, 134, 40);
-        ctx.fillStyle = '#d6283a';
-        ctx.fillRect(config.ROAD_CENTER + 3, gp.y - 20, 134, 40);
+      var bd = bounds();
+      for (var b = 0; b < 2; b++) {
+        ctx.drawImage(strip.img, bd[b] - strip.cx, gp.y - 2, strip.w, strip.h);
       }
     }
   }
 
-  function drawItems(ctx, state, vt) {
-    var items = state.items;
-    for (var i = 0; i < items.length; i++) {
-      var it = items[i];
-      var bob = Math.sin(vt * 3.2 + it.id * 1.3) * 2.6;
-      if (ready) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.55 + 0.25 * Math.sin(vt * 4 + it.id);
-        ctx.drawImage(S.glow.gold.img, it.x - 34, it.y + bob - 34, 68, 68);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = 'source-over';
-        blit(ctx, S.items[it.weapon] || S.items.normal, it.x, it.y + bob);
-      } else {
-        ctx.fillStyle = '#ffc61a';
-        ctx.beginPath();
-        ctx.arc(it.x, it.y, config.ITEM_RADIUS, 0, TAU);
-        ctx.fill();
+  function drawPanels(ctx, list, sprite, vt, bob) {
+    for (var i = 0; i < list.length; i++) {
+      var gp = list[i];
+      if (gp.resolved) { continue; }
+      for (var k = 0; k < 3; k++) {
+        var cx = config.LANE_CENTERS[k];
+        var dy = Math.sin(vt * 3.2 + gp.id * 1.3 + k * 0.9) * bob;
+        ctx.drawImage(sprite.img, cx - sprite.cx, gp.y - sprite.cy + dy, sprite.w, sprite.h);
       }
     }
+  }
+
+  function drawPanelsFallback(ctx, list, color) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].resolved) { continue; }
+      ctx.fillStyle = color;
+      for (var k = 0; k < 3; k++) { ctx.fillRect(config.LANE_CENTERS[k] - PANEL_W / 2, list[i].y - PANEL_H / 2, PANEL_W, PANEL_H); }
+    }
+  }
+
+  // 花ゲート: 生け垣の仕切り＋つぼみのパネル（中身は描かない）
+  function drawGates(ctx, state, vt) {
+    var list = state.gates;
+    if (list.length === 0) { return; }
+    if (!ready || !S.bud) { drawPanelsFallback(ctx, list, '#4c9a3a'); return; }
+    drawDividers(ctx, list, S.hedge);
+    drawPanels(ctx, list, S.bud, vt, 1.6);
+    // 「？」のきらめき（どのレーンも同じ。中身のヒントにはしない）
+    var gl = S.glow && S.glow.gold;
+    if (gl) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.12 + 0.1 * Math.sin(vt * 4);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].resolved) { continue; }
+        for (var k = 0; k < 3; k++) { ctx.drawImage(gl.img, config.LANE_CENTERS[k] - 38, list[i].y - 36, 76, 72); }
+      }
+      ctx.restore();
+    }
+  }
+
+  // 武器ガチャゲート: 鋼の柵の仕切り＋木箱のパネル（中身は描かない）
+  function drawWGates(ctx, state, vt) {
+    var list = state.wgates;
+    if (list.length === 0) { return; }
+    if (!ready || !S.crate) { drawPanelsFallback(ctx, list, '#8aa0b4'); return; }
+    drawDividers(ctx, list, S.fence);
+    drawPanels(ctx, list, S.crate, vt, 0.8);
+  }
+
+  function boardOf(lanes, weapon) {
+    var d = boardCache && boardCache.get(lanes);
+    if (d) { return d; }
+    d = { texts: [], tiers: [], weapons: [] };
+    var i;
+    if (weapon) {
+      var ws = lanes.slice().sort(function (a, b) { return WEAPON_ORDER.indexOf(a) - WEAPON_ORDER.indexOf(b); });
+      for (i = 0; i < ws.length; i++) { d.weapons.push(ws[i]); d.texts.push(weaponName(ws[i])); d.tiers.push('weapon'); }
+    } else {
+      var ord = formulas.boardOrder(lanes);
+      for (i = 0; i < ord.length; i++) { d.texts.push(gateLabel(ord[i])); d.tiers.push(formulas.gateTier(ord[i])); }
+    }
+    if (boardCache) { boardCache.set(lanes, d); }
+    return d;
+  }
+
+  function drawBoard(ctx, gp, weapon) {
+    var d = boardOf(gp.lanes, weapon);
+    var by = gp.y - BOARD_OFF;
+    var pw = CHIP_W * 3 + CHIP_GAP * 2 + 12;
+    var px = config.W / 2 - pw / 2;
+    var ph = CHIP_H + 10;
+    // 吊るす紐
+    ctx.strokeStyle = weapon ? '#26343f' : '#3a2008';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px + 16, by + ph / 2); ctx.lineTo(px + 22, gp.y - 22);
+    ctx.moveTo(px + pw - 16, by + ph / 2); ctx.lineTo(px + pw - 22, gp.y - 22);
+    ctx.stroke();
+    // 札の板
+    rrect(ctx, px, by - ph / 2, pw, ph, 8);
+    ctx.fillStyle = weapon ? '#5b7388' : '#7a4a22';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = weapon ? '#26343f' : '#2a1604';
+    ctx.stroke();
+    ctx.font = '900 15px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (var i = 0; i < 3; i++) {
+      var cx = px + 6 + CHIP_W / 2 + i * (CHIP_W + CHIP_GAP);
+      var cc = CHIP_COLORS[d.tiers[i]];
+      rrect(ctx, cx - CHIP_W / 2, by - CHIP_H / 2, CHIP_W, CHIP_H, 6);
+      ctx.fillStyle = cc ? cc[0] : '#dfe8f0';
+      ctx.fill();
+      if (cc) {
+        ctx.fillStyle = cc[1];
+        ctx.fillText(d.texts[i], cx, by + 1, CHIP_W - 6);
+      } else {
+        var ic = S.icons && S.icons[d.weapons[i]];
+        if (ic) { ctx.drawImage(ic.img, cx - 13, by - 13, 26, 26); }
+      }
+    }
+  }
+
+  // 中身の一覧の札（良い順。どのレーンかは分からない）
+  function drawBoards(ctx, state) {
+    var i;
+    for (i = 0; i < state.gates.length; i++) { if (!state.gates[i].resolved) { drawBoard(ctx, state.gates[i], false); } }
+    for (i = 0; i < state.wgates.length; i++) { if (!state.wgates[i].resolved) { drawBoard(ctx, state.wgates[i], true); } }
   }
 
   // 被弾の白点滅（V-05）。0.08 秒白く光り、次に光れるのは開始から 0.16 秒後。
@@ -838,7 +1074,7 @@
 
   // ボス待機中の見た目の左右の揺れ（描画だけ。当たり形状は動かない）
   function bossSway(e, vt) {
-    return e.bossPhase === 'hold' ? Math.sin(vt * 1.5) * 6 : 0;
+    return e.bossPhase === 'battle' ? Math.sin(vt * 1.5) * 6 : 0;
   }
 
   function drawEnemies(ctx, state, vt, flashOf) {
@@ -873,18 +1109,32 @@
       if (!set) { continue; }
       var frame = (Math.floor(vt * 18 + e.id * 0.7) % WING_FRAMES + WING_FRAMES) % WING_FRAMES;
       var white = flashing(e.id, (flashOf(e.id) > 0) || (e.hitFlash > 0), vt);
-      blit(ctx, (white ? set.flash : set.normal)[frame], e.x + (e.kind === 'boss' ? bossSway(e, vt) : 0), e.y);
+      var raged = e.kind === 'boss' && e.enraged && set.rage;
+      if (raged) {
+        // 怒りのボス: 背後に赤い光を脈打たせ、赤い版の絵に切り替える（V-25）
+        var rg = S.glow.red;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.4 + 0.2 * Math.sin(vt * 9);
+        ctx.drawImage(rg.img, e.x - 170, e.y - 80, 340, 160);
+        ctx.restore();
+      }
+      blit(ctx, (white ? (raged ? set.rageFlash : set.flash) : (raged ? set.rage : set.normal))[frame],
+        e.x + (e.kind === 'boss' ? bossSway(e, vt) : 0), e.y);
     }
   }
 
   function drawBullets(ctx, state) {
     var bl = state.bullets;
-    var gold = state.count >= config.FIRE_CAP_COUNT;
+    var fever = state.feverTime > 0;
+    var gold = fever || state.count >= config.FIRE_CAP_COUNT;
     if (!S.bullets) { return; }
     for (var i = 0; i < bl.length; i++) {
       var b = bl[i];
       var s = S.bullets[gold ? b.weapon + 'Gold' : b.weapon];
-      if (s) { blit(ctx, s, b.x, b.y); }
+      if (!s) { continue; }
+      // フィーバー中は弾を金色・描画半径 1.5 倍にする（判定は変えない。V-19）
+      if (fever) { blitScaled(ctx, s, b.x, b.y, 1.5); } else { blit(ctx, s, b.x, b.y); }
     }
   }
 
@@ -919,7 +1169,18 @@
       ctx.drawImage(S.glow.gold.img, cx - halo / 2, cy - halo / 2, halo, halo);
       ctx.restore();
     }
-    var size = beeSize(m, R);
+    var fever = state.feverTime > 0 && S.beeGold;
+    if (fever) {
+      // フィーバー中: 群れが金色に輝く（脈打つ光＋金色のミツバチ。V-19）
+      var fh = Math.max(R * 3.8, 110);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.5 + 0.18 * Math.sin(vt * 11);
+      ctx.drawImage(S.glow.gold.img, cx - fh / 2, cy - fh / 2, fh, fh);
+      ctx.restore();
+    }
+    var beeSet = fever ? S.beeGold : S.bee;
+    var size = beeSize(m, R) * (fever ? 1.14 : 1);
     var half = size / 2;
     var spread = R * 0.82;
     for (var i = 0; i < m; i++) {
@@ -928,19 +1189,159 @@
       var x = cx + Math.cos(a) * rr * spread + Math.sin(vt * 5 + i * 1.7) * 1.3;
       var y = cy + Math.sin(a) * rr * spread + Math.cos(vt * 4.3 + i * 2.1) * 1.3;
       var f = (Math.floor(vt * 24 + i * 0.37) % WING_FRAMES + WING_FRAMES) % WING_FRAMES;
-      var s = S.bee[f];
+      var s = beeSet[f];
       ctx.drawImage(s.img, x - half, y - half, size, size);
     }
+  }
+
+  // ------------------------------------------------------------ ボス戦の描画（V-21〜V-23）
+
+  function findBoss(state) {
+    for (var i = 0; i < state.enemies.length; i++) { if (state.enemies[i].kind === 'boss') { return state.enemies[i]; } }
+    return null;
+  }
+
+  // 攻撃の予告（V-22）: 赤い帯。時間が経つほど濃くなり、ボスの足元から下へ「充填」が伸びて、足元に届いた時が発射
+  function drawWarns(ctx, state, vt) {
+    var warns = state.warns;
+    if (!warns || warns.length === 0) { return; }
+    var boss = findBoss(state);
+    var top = boss ? boss.y + config.BOSS.halfHeight : 195;
+    var bottom = config.H;
+    var h = bottom - top;
+    if (h <= 0) { return; }
+    ctx.save();
+    for (var i = 0; i < warns.length; i++) {
+      var w = warns[i];
+      if (!w.announced) { continue; }
+      var dur = w.fireAt - w.warnFrom;
+      var p = dur > 0 ? Math.max(0, Math.min(1, (state.t - w.warnFrom) / dur)) : 1;
+      var blink = 0.5 + 0.5 * Math.sin(vt * (9 + 22 * p));
+      if (w.attack === 'summon') {
+        // 子分召喚: ボスの下に「召喚」と、出てくる位置の輪
+        ctx.globalAlpha = 0.5 + 0.5 * blink;
+        ctx.strokeStyle = '#d8a0ff';
+        ctx.lineWidth = 3;
+        var xs = config.ATTACK.summon.xs;
+        for (var q = 0; q < xs.length; q++) {
+          ctx.beginPath();
+          ctx.arc(xs[q], top + 14, 5 + 9 * p, 0, TAU);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.font = '900 20px ' + FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(30,0,50,0.9)';
+        ctx.strokeText('召喚', config.W / 2, top + 40);
+        ctx.fillStyle = blink > 0.5 ? '#f0d0ff' : '#c080ff';
+        ctx.fillText('召喚', config.W / 2, top + 40);
+        continue;
+      }
+      var x0 = w.x0;
+      var bw = w.x1 - w.x0;
+      ctx.globalAlpha = 0.15 + 0.3 * p;
+      ctx.fillStyle = '#ff1e14';
+      ctx.fillRect(x0, top, bw, h);
+      // 充填: 帯の中を上から下へ、発射の瞬間に足元へ届く（予告時間の残りが見える）
+      ctx.globalAlpha = 0.28 + 0.2 * blink;
+      ctx.fillStyle = '#ff5a3a';
+      ctx.fillRect(x0, top, bw, h * p);
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = '#fff0d0';
+      ctx.fillRect(x0, top + h * p - 1.5, bw, 3);
+      // 縁
+      ctx.globalAlpha = 0.55 + 0.4 * blink;
+      ctx.strokeStyle = '#ffd0c0';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x0 + 1, top, bw - 2, h);
+      // 足元の「！」
+      ctx.globalAlpha = 0.7 + 0.3 * blink;
+      ctx.font = '900 ' + (bw >= 60 ? 24 : 18) + 'px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(60,0,0,0.9)';
+      ctx.strokeText('！', x0 + bw / 2, bottom - 26);
+      ctx.fillStyle = '#ffe0d0';
+      ctx.fillText('！', x0 + bw / 2, bottom - 26);
+    }
+    ctx.restore();
+  }
+
+  // 毒針（V-23）: 紫の長細い針と紫の光
+  function drawStings(ctx, state, vt) {
+    var list = state.stings;
+    if (!list || list.length === 0 || !ready || !S.sting) { return; }
+    var i;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.55 + 0.15 * Math.sin(vt * 20);
+    for (i = 0; i < list.length; i++) { ctx.drawImage(S.glow.purple.img, list[i].x - 24, list[i].y - 30, 48, 60); }
+    ctx.restore();
+    for (i = 0; i < list.length; i++) { blit(ctx, S.sting, list[i].x, list[i].y); }
+  }
+
+  // 弱点（V-21）: ボスの下側に光る核（半幅は当たり判定と同じ）と、その真下の狙い目の帯
+  function drawBossWeak(ctx, state, vt) {
+    var weak = formulas.bossWeak(state);
+    if (!weak) { return; }
+    var boss = findBoss(state);
+    if (!boss || boss.y < -30) { return; }
+    var bottom = boss.y + config.BOSS.halfHeight;
+    var cy = bottom - 8;
+    var pulse = 0.78 + 0.22 * Math.sin(vt * 8);
+    var hw = weak.halfWidth;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // 狙い目の帯（弱点の x の真下。弾がここを通ると当たりが 2 倍）
+    ctx.globalAlpha = 0.07 + 0.03 * Math.sin(vt * 6);
+    ctx.fillStyle = '#ffe27a';
+    ctx.fillRect(weak.x - hw, bottom, hw * 2, config.H - bottom);
+    var gl = S.glow && S.glow.gold;
+    if (gl) {
+      var d = hw * 3.4 * pulse;
+      ctx.globalAlpha = 0.95;
+      ctx.drawImage(gl.img, weak.x - d / 2, cy - d / 2, d, d);
+    }
+    var wh = S.glow && S.glow.white;
+    if (wh) {
+      var d2 = hw * 1.5 * pulse;
+      ctx.globalAlpha = 0.9;
+      ctx.drawImage(wh.img, weak.x - d2 / 2, cy - d2 / 2, d2, d2);
+    }
+    ctx.restore();
+    // 照準の輪（常に見やすいよう通常合成）
+    ctx.save();
+    ctx.globalAlpha = 0.95;
+    ctx.strokeStyle = '#fff3a0';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(weak.x, cy, hw * (0.8 + 0.12 * Math.sin(vt * 8)), 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff7a1a';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(weak.x - hw - 5, cy); ctx.lineTo(weak.x - hw * 0.45, cy);
+    ctx.moveTo(weak.x + hw * 0.45, cy); ctx.lineTo(weak.x + hw + 5, cy);
+    ctx.moveTo(weak.x, cy - hw - 5); ctx.lineTo(weak.x, cy - hw * 0.45);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function icon(weapon) { return (S.icons && S.icons[weapon]) || null; }
 
   var api = {
     init: init, blit: blit, blitScaled: blitScaled,
-    drawGates: drawGates, drawItems: drawItems, bossSway: bossSway, drawEnemies: drawEnemies,
+    drawGates: drawGates, drawWGates: drawWGates, drawBoards: drawBoards, bossSway: bossSway,
+    drawWarns: drawWarns, drawStings: drawStings, drawBossWeak: drawBossWeak, drawEnemies: drawEnemies,
     drawBullets: drawBullets, drawSwarm: drawSwarm, gateLabel: gateLabel,
     icon: icon, weaponName: weaponName,
     glow: function (name) { return S.glow && S.glow[name]; },
+    edgeGold: function () { return S.edgeGold; },
     explosionSprite: function () { return S.explosion; },
     beam: function () { return S.beam; },
     isReady: function () { return ready; },

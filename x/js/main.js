@@ -26,6 +26,13 @@
   var quality = 1;
 
   var GROUND_COLOR = '#79bd48';
+  var ROULETTE = 0.3;                   // P-49: ルーレットが止まってから結果の数字を出す
+  var lastKillMult = 1;                 // コンボ倍率の段階が上がった瞬間の音（S-14）用
+  var ATTACK_NAMES = { aim: 'ねらい撃ち！', wall: '針のかべ！', sweep: 'なぎ払い！', summon: '子分召喚！' };
+
+  // 種つき乱数の種（ガチャの並び・ボス攻撃の乱数に使う）。ルール側は乱数を作らないので、種を作るのは描画側のここだけ。
+  // 「スタート」「次へ」「もう一度」のたびに新しい種を flow に渡す（SPEC §6.24）。
+  function newSeed() { return (Math.random() * 4294967296) >>> 0; }
 
   // ------------------------------------------------------------ 音の状態同期（ARCHITECTURE §5.1）
 
@@ -36,6 +43,7 @@
   // 画面状態が変わったあとの共通処理
   function afterScreenChange() {
     loop.resetTiming();
+    ui.setSavedStars(store ? store.loadStars() : [0, 0, 0]);
     ui.show(state);
     syncAudio(document.hidden);
   }
@@ -45,9 +53,11 @@
   function handleAction(name) {
     switch (name) {
       case 'start':
-        state = flow.startGame(state);
+        audio.cancelScheduled();   // 前の画面で予約した音（★の音・新記録の音など）を持ち越さない
+        state = flow.startGame(state, newSeed());
         fx.clear();
         hud.reset(state);
+        lastKillMult = 1;
         break;
       case 'pause':
         state = flow.pause(state);
@@ -61,7 +71,8 @@
         syncAudio(document.hidden);
         return;
       case 'next':
-        state = flow.nextStage(state);
+        audio.cancelScheduled();   // 前の画面で予約した音（★の音・新記録の音など）を持ち越さない
+        state = flow.nextStage(state, newSeed());
         fx.clear();
         hud.reset(state);
         if (state.screen === 'allClear') {
@@ -70,11 +81,13 @@
         }
         break;
       case 'retry':
-        state = flow.retry(state);
+        audio.cancelScheduled();   // 前の画面で予約した音（★の音・新記録の音など）を持ち越さない
+        state = flow.retry(state, newSeed());
         fx.clear();
         hud.reset(state);
         break;
       case 'title':
+        audio.cancelScheduled();   // 前の画面で予約した音（★の音・新記録の音など）を持ち越さない
         state = flow.toTitle(state);
         // 別タブで更新された最高記録もタイトルに反映する（G2 F-03）
         state.best = Math.max(state.best, store.loadBest());
@@ -105,6 +118,8 @@
           break;
         case 'hit':
           fx.hit(ev);
+          // クリティカル（V-24・S-18）: 跳ねる数字は 0.15 秒に 1 回まで、音も 0.1 秒に 1 回まで
+          if (ev.crit && fx.crit(ev.x, ev.y, ev.fever)) { audio.crit(); }
           break;
         case 'blast':
           fx.explosion(ev.x, ev.y, ev.radius);
@@ -112,12 +127,16 @@
           break;
         case 'kill':
           fx.kill(ev);
-          audio.kill(ev.kind);
+          audio.kill(ev.kind, ev.combo);
+          if (ev.mult > lastKillMult) { audio.comboUp(ev.mult); }
+          lastKillMult = ev.mult || 1;
           break;
         case 'gate':
-          if (ev.op === 'x2') { fx.popup(ev.x, ev.y - 10, sprites.gateLabel(ev), '#ffe14a', 34); }
-          else if (ev.after >= ev.before) { fx.popup(ev.x, ev.y - 10, sprites.gateLabel(ev), '#b8ff7a', 28); }
-          else { fx.popup(ev.x, ev.y - 10, sprites.gateLabel(ev), '#ff8a7a', 28); }
+          // 結果の数字はルーレットが止まってから跳ねる（P-49）。ルール上の数は通過した瞬間に変わっている
+          if (ev.tier === 'jackpot' || ev.op === 'x2') { fx.popup(ev.x, ev.y - 10, sprites.gateLabel(ev), '#ffe14a', 34, ROULETTE); }
+          else if (ev.after >= ev.before) { fx.popup(ev.x, ev.y - 10, sprites.gateLabel(ev), '#b8ff7a', 28, ROULETTE); }
+          else { fx.popup(ev.x, ev.y - 10, sprites.gateLabel(ev), '#ff8a7a', 28, ROULETTE); }
+          fx.revealGate(ev);       // 3 レーン全部を公開。大当たり・ハズレの演出もこの中でルーレット後に出る
           audio.gate(ev);
           // 列数が増えたら「火力 UP」: 跳ねる数字・光の輪・チャイム。式は変えず見た目と音だけ（Q-08）
           if (ev.after > ev.before) {
@@ -133,30 +152,86 @@
             }
           }
           break;
-        case 'weaponPick':
-          hud.pulseWeapon();
-          audio.pick();
-          fx.popup(ev.x, ev.y - 24, sprites.weaponName(ev.weapon), '#ffffff', 18);
+        case 'wgate':
+          // 武器ガチャ: 3 レーン全部を公開 → 引いた武器名（同じ武器なら「おなじ武器！ +15」）
+          fx.revealWGate(ev);
+          audio.wgate(ev);
+          if (!ev.same) {
+            hud.pulseWeapon();
+          } else {
+            fx.popup(s.swarm.x, config.SWARM_Y - formulas.swarmRadius(ev.after) - 40, '+' + ev.bonus, '#b8ff7a', 26, ROULETTE);
+            fx.gainBurst(s.swarm.x, config.SWARM_Y, ev.bonus);
+          }
+          fx.popup(ev.x, ev.y - 30, sprites.weaponName(ev.weapon), ev.same ? '#b8ff7a' : '#ffffff', 20, ROULETTE);
           break;
         case 'contact':
           fx.contact(s.swarm.x, config.SWARM_Y);
           if (ev.k > 0) { fx.popup(s.swarm.x, config.SWARM_Y - 34, '−' + ev.k, '#ff6a5a', 18); }
           audio.contact();
           break;
+        case 'comboBreak':
+          lastKillMult = 1;
+          if (ev.combo >= 2) {
+            fx.popup(config.W - 62, 132, 'コンボ終了 ' + ev.combo, ev.reason === 'sting' ? '#d8a0ff' : '#ffb0a0', 15);
+          }
+          break;
+        case 'feverStart':
+          fx.banner('はちみつフィーバー！', '#ffe14a', 34, 250, 1.4);
+          fx.screenFlash('#ffe27a', 0.3, 0.25);
+          audio.feverStart();
+          break;
+        case 'feverEnd':
+          fx.popup(config.W / 2, 330, 'フィーバー終了', '#fff3cf', 18);
+          audio.feverEnd();
+          break;
         case 'bossSpawn':
           hud.showBoss();
+          audio.bossWarning();
+          break;
+        case 'bossBattle':
+          hud.bossBattle();
+          fx.banner('弱点をねらえ！', '#ffe14a', 26, 338, 1.4);
+          break;
+        case 'bossAttack':
+          fx.banner(ATTACK_NAMES[ev.attack] || '攻撃！', '#ff9a8a', 22, 232, 0.9);
+          break;
+        case 'bossWarn':
+          audio.bossWarn();
+          break;
+        case 'stingFire':
+          audio.stingFire();
+          break;
+        case 'summon':
+          fx.summonBurst(config.ATTACK.summon.xs, ev.y);
+          audio.summon();
+          break;
+        case 'sting':
+          fx.stingHit(s.swarm.x, config.SWARM_Y);
+          fx.popup(s.swarm.x, config.SWARM_Y - formulas.swarmRadius(Math.max(1, ev.after)) - 38,
+            ev.loss > 0 ? '−' + ev.loss : 'ギリギリ！', '#d8a0ff', 24);
+          audio.stingHit();
+          break;
+        case 'bossEnrage':
+          fx.screenFlash('#ff2a14', 0.45, 0.2);
+          fx.shake(6, 0.4);
+          fx.banner('怒り！', '#ff4a3a', 46, 292, 1.3);
+          audio.enrage();
           break;
         case 'bossDown':
           fx.shakeBoss();
           break;
         case 'stageClear':
           store.saveBest(s.best);
+          store.saveStars(ev.stageIndex, ev.stars);
           audio.clear();
+          audio.stars(ev.stars, 1.3);   // ★ が 1 つずつ弾むタイミング（css の ★ のアニメーションに合わせる）
           screenChanged = true;
           break;
         case 'gameOver':
           store.saveBest(s.best);
+          ui.setOverInfo(ev);
           audio.gameOver();
+          if (ev.newRecord) { audio.newRecord(1.5); }
           screenChanged = true;
           break;
         default:
@@ -183,10 +258,15 @@
     ctx.save();
     ctx.translate(fx.shakeX(), fx.shakeY());
     background.drawBack(ctx, scroll, s);
-    sprites.drawGates(ctx, s);
-    sprites.drawItems(ctx, s, vt);
+    sprites.drawWarns(ctx, s, vt);          // ボスの攻撃の予告帯（地面）
+    sprites.drawGates(ctx, s, vt);          // 生け垣＋つぼみ（中身は描かない）
+    sprites.drawWGates(ctx, s, vt);         // 鋼の柵＋木箱（中身は描かない）
+    sprites.drawBoards(ctx, s);             // 中身の一覧の札
+    fx.drawReveals(ctx);                    // 通過後に開いた 3 レーン
     sprites.drawEnemies(ctx, s, vt, fx.flashOf);
+    sprites.drawBossWeak(ctx, s, vt);
     sprites.drawBullets(ctx, s);
+    sprites.drawStings(ctx, s, vt);
     fx.drawLaser(ctx, s, vt);
     sprites.drawSwarm(ctx, s, vt);
     fx.drawHurt(ctx, s);
@@ -196,7 +276,10 @@
     fx.drawPopups(ctx);
     ctx.restore();
 
+    fx.drawFeverEdge(ctx, s, vt);
+    fx.drawScreenFlash(ctx);
     hud.draw(ctx, s, vt, dt);
+    fx.drawBanners(ctx);
   }
 
   function render(s, dt) {
@@ -237,6 +320,7 @@
     hud.reset(state);
     audio.init(function () { syncAudio(document.hidden); });
     ui.init(handleAction);
+    ui.setSavedStars(store.loadStars());
     input.init({
       getSwarmX: function () { return state.swarm.x; },
       getCssWidth: canvas.cssWidth,

@@ -403,8 +403,232 @@ h1 {
   color: var(--cocoa-soft);
 }
 
+/* ---- v1.1: タイトルの ★ 合計・遊び方（5 点） ---- */
+.best-row {
+  display: flex;
+  gap: calc(var(--u) * 6);
+  margin: 0 0 calc(var(--u) * 8);
+}
+
+.best-row .best {
+  margin: 0;
+  padding: calc(var(--u) * 3) calc(var(--u) * 12);
+  font-size: calc(var(--u) * 13);
+}
+
+.best-stars {
+  background: var(--cocoa);
+  color: var(--honey);
+  border-color: var(--honey);
+}
+
+.best-stars span {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.star-mark {
+  color: #ffd23a;
+  -webkit-text-stroke: calc(var(--u) * 1) #7a4a00;
+  paint-order: stroke fill;
+}
+
+.howto + .howto {
+  margin-top: calc(var(--u) * 6);
+}
+
+.rules li {
+  font-size: calc(var(--u) * 11);
+  line-height: 1.45;
+  padding: calc(var(--u) * 1.5) 0;
+}
+
+.rules b {
+  min-width: calc(var(--u) * 62);
+  background: var(--amber);
+  color: var(--cocoa);
+  font-size: calc(var(--u) * 10.5);
+}
+
+/* ---- v1.1: ステージクリア（★が 1 つずつ弾む・ミッション） ---- */
+/* ボス撃破の大爆発を見せるため、カードは 0.8 秒おいてから出る。出るまでの間はボタンも押せない */
+.overlay-reveal {
+  animation: reveal-fade 0.5s ease 0.8s both, reveal-lock 1.3s steps(1, end) both;
+}
+
+@keyframes reveal-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes reveal-lock {
+  from { pointer-events: none; }
+  to { pointer-events: auto; }
+}
+
+.card-clear {
+  padding-top: calc(var(--u) * 16);
+}
+
+.card-clear h2 {
+  margin-bottom: calc(var(--u) * 4);
+  font-size: calc(var(--u) * 26);
+}
+
+.stars-row {
+  display: flex;
+  gap: calc(var(--u) * 4);
+  margin: 0 0 calc(var(--u) * 6);
+  line-height: 1;
+}
+
+.star {
+  display: inline-block;
+  font-size: calc(var(--u) * 48);
+  color: rgba(58, 34, 8, 0.28);
+  transform-origin: 50% 60%;
+}
+
+.star.on {
+  color: #ffc61a;
+  -webkit-text-stroke: calc(var(--u) * 3) var(--cocoa);
+  paint-order: stroke fill;
+  text-shadow: 0 calc(var(--u) * 3) 0 var(--cocoa);
+  /* 1 つ目は 1.3 秒後（カードが出きってから）、以後 0.3 秒おきに弾む。音（audio.stars）と同じ間隔 */
+  animation: star-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+#clear-star-0.on { animation-delay: 1.3s; }
+#clear-star-1.on { animation-delay: 1.6s; }
+#clear-star-2.on { animation-delay: 1.9s; }
+
+@keyframes star-pop {
+  0% { transform: scale(0) rotate(-40deg); opacity: 0; }
+  60% { transform: scale(1.55) rotate(8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+.missions {
+  margin: 0 0 calc(var(--u) * 6);
+  padding: calc(var(--u) * 6) calc(var(--u) * 10);
+  list-style: none;
+  width: 100%;
+  border-radius: calc(var(--u) * 10);
+  background: rgba(58, 34, 8, 0.08);
+  text-align: left;
+}
+
+.missions li {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 6);
+  padding: calc(var(--u) * 2) 0;
+  font-size: calc(var(--u) * 12);
+  font-weight: 800;
+  line-height: 1.4;
+  color: rgba(58, 34, 8, 0.55);
+}
+
+.missions .mark {
+  flex: none;
+  width: calc(var(--u) * 16);
+  font-size: calc(var(--u) * 14);
+  text-align: center;
+}
+
+.missions li.done {
+  color: var(--cocoa);
+}
+
+.missions li.done .mark {
+  color: #2c8a2c;
+  font-size: calc(var(--u) * 16);
+}
+
+.stat-pair {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  margin: calc(var(--u) * 2) 0;
+  font-size: calc(var(--u) * 12);
+  font-weight: 800;
+  color: var(--cocoa-soft);
+}
+
+.stat-pair strong {
+  margin-left: calc(var(--u) * 3);
+  font-family: var(--font-num);
+  font-size: calc(var(--u) * 18);
+  font-variant-numeric: tabular-nums;
+  color: var(--cocoa);
+}
+
+/* ---- v1.1: 全クリア・ゲームオーバー ---- */
+.stars-total {
+  margin: calc(var(--u) * 4) 0 calc(var(--u) * 2);
+  font-size: calc(var(--u) * 15);
+  font-weight: 800;
+  color: var(--cocoa-soft);
+}
+
+.stars-total strong {
+  font-family: var(--font-num);
+  font-size: calc(var(--u) * 24);
+  color: var(--cocoa);
+}
+
+.stage-stars {
+  margin: 0 0 calc(var(--u) * 4);
+  padding: 0;
+  list-style: none;
+  width: 100%;
+}
+
+.stage-stars li {
+  display: flex;
+  justify-content: space-between;
+  padding: calc(var(--u) * 1) calc(var(--u) * 14);
+  font-size: calc(var(--u) * 13);
+  font-weight: 800;
+  color: var(--cocoa-soft);
+}
+
+.sstars {
+  color: #e8a000;
+  letter-spacing: 0.1em;
+  -webkit-text-stroke: calc(var(--u) * 0.6) var(--cocoa);
+}
+
+.over-gap {
+  margin: calc(var(--u) * 6) 0 calc(var(--u) * 2);
+  padding: calc(var(--u) * 4) calc(var(--u) * 14);
+  border-radius: 999px;
+  background: var(--cocoa);
+  color: var(--cream);
+  font-size: calc(var(--u) * 15);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.over-gap.record {
+  background: linear-gradient(180deg, #ffe27a, var(--amber));
+  color: var(--cocoa);
+  font-size: calc(var(--u) * 20);
+  letter-spacing: 0.12em;
+  border: 3px solid var(--cocoa);
+  animation: record-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) 0.4s both;
+}
+
+@keyframes record-pop {
+  0% { transform: scale(0.3) rotate(-8deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .logo span { animation: none; }
+  .overlay-reveal { animation: none; }
+  .star.on { animation: none; }
+  .over-gap.record { animation: none; }
 }
 
 /* 公開版のみ: どのハーネスで作ったかの表示（タイトル画面） */

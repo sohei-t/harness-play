@@ -14,12 +14,22 @@
   var TAU = Math.PI * 2;
   var PULSE_TIME = 0.45;
   var BANNER_TIME = 2.6;
-  var BOSS_BANNER_TIME = 2.2;
+  var WARNING_TIME = 1.5;       // V-20: ボス登場の WARNING の帯の長さ
+  var COMBO_POP_TIME = 0.22;    // V-18: コンボが増えた瞬間の拡大
+  // V-18: 倍率ごとの色（白 → 黄 → 橙 → 赤紫）
+  var COMBO_COLORS = { 1: '#ffffff', 1.5: '#ffe14a', 2: '#ff9a2a', 3: '#ff4a9a' };
 
   var lastLanes = 1;
   var badgePulse = 0;
   var weaponPulse = 0;
-  var bossBanner = 0;
+  var warning = 0;              // WARNING の帯の残り秒（0 なら出さない）
+  var weakShown = false;        // bossBattle を受けた（HP バーの弱点の位置表示を出す）
+  var comboPop = 0;
+  var multPop = 0;
+  var lastCombo = 0;
+  var lastMult = 1;
+  var feverPop = 0;             // ゲージ満タン→フィーバー開始の弾み
+  var lastFever = false;
   var lastScreen = null;
   var labelBuf = [];         // 敵 HP 数字の置き場所の持ち回しバッファ（毎コマ作り直さない）
 
@@ -29,11 +39,15 @@
     lastLanes = formulas.lanes(Math.max(1, state.count));
     badgePulse = 0;
     weaponPulse = 0;
-    bossBanner = 0;
+    warning = 0;
+    weakShown = false;
+    comboPop = 0; multPop = 0; lastCombo = 0; lastMult = 1;
+    feverPop = 0; lastFever = false;
   }
 
   function pulseWeapon() { weaponPulse = 0.6; }
-  function showBoss() { bossBanner = BOSS_BANNER_TIME; }
+  function showBoss() { warning = WARNING_TIME; weakShown = false; }
+  function bossBattle() { weakShown = true; }
 
   function outlinedText(ctx, text, x, y, size, fill, align, maxW) {
     ctx.font = font(900, size);
@@ -158,8 +172,27 @@
         ctx.fill();
         if (ratio > 0) {
           roundRect(ctx, bx + 1.5, by + 1.5, Math.max(6, (bw - 3) * ratio), 7, 3.5);
-          ctx.fillStyle = ratio > 0.3 ? '#ff6a3a' : '#ffd23a';
+          ctx.fillStyle = e.enraged ? '#ff2a1a' : (ratio > 0.3 ? '#ff6a3a' : '#ffd23a');
           ctx.fill();
+        }
+        // 怒りの目盛り（HP が半分になると怒る）
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.fillRect(bx + bw * 0.5 - 1, by - 2, 2, 14);
+        // 弱点の位置（V-21）: HP バーの下の小さな三角。ボスの体の光る核と同じ x を指す
+        var weak = weakShown ? formulas.bossWeak(state) : null;
+        if (weak) {
+          var tx = weak.x;
+          var ty = by + 14;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(tx - 7, ty + 11);
+          ctx.lineTo(tx + 7, ty + 11);
+          ctx.closePath();
+          ctx.fillStyle = '#ffe14a';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(60,30,0,0.95)';
+          ctx.stroke();
         }
         continue;
       }
@@ -174,7 +207,7 @@
 
   // ------------------------------------------------------------ バナー
 
-  function drawBanners(ctx, state, dt) {
+  function drawBanners(ctx, state, dt, vt) {
     if (state.screen === 'playing' && state.t < BANNER_TIME && state.stageIndex >= 0) {
       var t = state.t;
       var a = Math.min(1, t / 0.3, (BANNER_TIME - t) / 0.5);
@@ -189,20 +222,155 @@
         ctx.restore();
       }
     }
-    if (bossBanner > 0) {
-      if (state.screen === 'playing') { bossBanner = Math.max(0, bossBanner - dt); }
-      var bt = BOSS_BANNER_TIME - bossBanner;
-      var ba = Math.min(1, bt / 0.2, bossBanner / 0.5);
-      var blink = (Math.floor(bt * 6) % 2) ? 1 : 0.65;
-      var s = 1 + 0.25 * Math.max(0, 1 - bt * 4);
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, ba) * blink;
-      ctx.translate(config.W / 2, 300);
-      ctx.scale(s, s);
-      outlinedText(ctx, 'BOSS', 0, 0, 54, '#ff3b30');
-      outlinedText(ctx, 'スズメバチの女王があらわれた', 0, 42, 15, '#fff3cf');
-      ctx.restore();
+    if (warning > 0) {
+      if (state.screen === 'playing') { warning = Math.max(0, warning - dt); }
+      drawWarning(ctx, WARNING_TIME - warning, warning, vt);
     }
+  }
+
+  // V-20: 画面中央の赤い帯と点滅する「WARNING」（1.5 秒）。黄黒の注意縞つき
+  function drawWarning(ctx, age, left, vt) {
+    var inK = Math.min(1, age / 0.18);
+    var outK = Math.min(1, left / 0.2);
+    var a = Math.max(0, Math.min(inK, outK));
+    var blink = (Math.floor(age * 6) % 2) ? 1 : 0.55;
+    var cy = 292;
+    var bh = 86;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(120,0,0,0.82)';
+    ctx.fillRect(0, cy - bh / 2 * inK, config.W, bh * inK);
+    ctx.fillStyle = '#f2c14a';
+    var off = (vt * 40) % 24;
+    ctx.beginPath();
+    for (var k = -1; k < 17; k++) {
+      var x = k * 24 + off;
+      ctx.moveTo(x, cy - bh / 2); ctx.lineTo(x + 12, cy - bh / 2); ctx.lineTo(x + 4, cy - bh / 2 + 8); ctx.lineTo(x - 8, cy - bh / 2 + 8);
+      ctx.moveTo(x, cy + bh / 2); ctx.lineTo(x + 12, cy + bh / 2); ctx.lineTo(x + 4, cy + bh / 2 - 8); ctx.lineTo(x - 8, cy + bh / 2 - 8);
+    }
+    ctx.fill();
+    ctx.globalAlpha = a * blink;
+    var s2 = 1 + 0.3 * Math.max(0, 1 - age * 5);
+    ctx.translate(config.W / 2, cy - 8);
+    ctx.scale(s2, s2);
+    outlinedText(ctx, 'WARNING', 0, 0, 46, '#ffe14a');
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = a;
+    outlinedText(ctx, 'スズメバチの女王があらわれた', config.W / 2, cy + 26, 15, '#fff3cf');
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------ コンボ（V-18）
+
+  function drawCombo(ctx, state, dt) {
+    var combo = state.combo || 0;
+    var mult = formulas.comboMult(combo);
+    if (combo > lastCombo) { comboPop = COMBO_POP_TIME; }
+    if (mult > lastMult && combo > 0) { multPop = 0.5; }
+    lastCombo = combo;
+    lastMult = combo > 0 ? mult : 1;
+    if (comboPop > 0) { comboPop = Math.max(0, comboPop - dt); }
+    if (multPop > 0) { multPop = Math.max(0, multPop - dt); }
+    if (combo < 2) { return; }
+    var L = layout.hudLayout(canvas.cssWidth());
+    var top = (L.stacked ? L.score.y + L.score.h : L.buttons.y + L.buttons.h) + 10;
+    var size = 18 + Math.min(16, Math.floor(combo / 5));
+    var color = COMBO_COLORS[mult] || '#ffffff';
+    var k = comboPop / COMBO_POP_TIME;
+    var sc = 1 + 0.4 * k * k + 0.25 * (multPop / 0.5);
+    var xr = config.W - 10;
+    var ns = size + 12;
+    ctx.save();
+    ctx.translate(xr, top + ns * 0.5);
+    ctx.scale(sc, sc);
+    outlinedText(ctx, String(combo), 0, 0, ns, color, 'right');
+    ctx.restore();
+    outlinedText(ctx, 'COMBO', xr, top + ns + 7, 11, color, 'right');
+    // 倍率
+    var rowY = top + ns + 28;
+    ctx.save();
+    ctx.translate(xr, rowY);
+    var ms = 1 + 0.5 * (multPop / 0.5);
+    ctx.scale(ms, ms);
+    outlinedText(ctx, '×' + mult, 0, 0, 20, color, 'right');
+    ctx.restore();
+    // 残り時間のバー（0 になるとコンボが切れる）
+    var left = Math.max(0, Math.min(1, state.comboTimer / config.COMBO_WINDOW));
+    var bw = 84;
+    var by = rowY + 17;
+    var urgent = left < 0.3;
+    roundRect(ctx, xr - bw, by, bw, 6, 3);
+    ctx.fillStyle = 'rgba(30,14,0,0.75)';
+    ctx.fill();
+    if (left > 0) {
+      roundRect(ctx, xr - bw + 1, by + 1, Math.max(4, (bw - 2) * left), 4, 2);
+      ctx.fillStyle = urgent ? ((Math.floor(state.t * 10) % 2) ? '#ff3b30' : '#ffb0a0') : color;
+      ctx.fill();
+    }
+  }
+
+  // ------------------------------------------------------------ フィーバーゲージ（V-19）
+
+  function drawFever(ctx, state, vt, dt) {
+    var fever = state.feverTime > 0;
+    if (fever && !lastFever) { feverPop = 0.5; }
+    lastFever = fever;
+    if (feverPop > 0) { feverPop = Math.max(0, feverPop - dt); }
+    var max = config.GAUGE.max;
+    var ratio = fever ? state.feverTime / config.FEVER.time : Math.min(1, state.gauge / max);
+    var near = !fever && ratio >= 0.85;
+    var bx = 70;
+    var bw = 220;
+    var by = 612;
+    var bh = 14;
+    var beat = near ? 0.5 + 0.5 * Math.sin(vt * 12) : 0;
+    // 見出し
+    var label = fever ? 'はちみつフィーバー！' : (near ? 'もうすぐフィーバー！' : 'ハニーゲージ');
+    var pop = 1 + 0.4 * (feverPop / 0.5) + (near ? 0.06 * beat : 0);
+    ctx.save();
+    ctx.translate(config.W / 2, by - 9);
+    ctx.scale(pop, pop);
+    outlinedText(ctx, label, 0, 0, 12, fever ? '#ffe14a' : (near ? '#fff3a0' : '#ffd96a'));
+    ctx.restore();
+    // 枠
+    roundRect(ctx, bx, by, bw, bh, 7);
+    ctx.fillStyle = 'rgba(30,14,0,0.82)';
+    ctx.fill();
+    if (ratio > 0) {
+      roundRect(ctx, bx + 2, by + 2, Math.max(8, (bw - 4) * ratio), bh - 4, 5);
+      ctx.fillStyle = fever ? ((Math.floor(vt * 12) % 2) ? '#ffe14a' : '#fff3a0') : (near ? '#ffd23a' : '#ffb81c');
+      ctx.fill();
+    }
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = near || fever ? '#fff3a0' : '#ffc61a';
+    roundRect(ctx, bx, by, bw, bh, 7);
+    ctx.stroke();
+    // 満タン間近の脈動する光
+    if (near || fever) {
+      var gl = sprites.glow('gold');
+      if (gl) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = fever ? 0.5 : 0.25 + 0.4 * beat;
+        ctx.drawImage(gl.img, bx - 18, by - 16, bw + 36, bh + 32);
+        ctx.restore();
+      }
+    }
+    // はちみつのしずく
+    ctx.save();
+    ctx.translate(bx - 14, by + bh / 2);
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.quadraticCurveTo(8, 0, 6, 4);
+    ctx.quadraticCurveTo(0, 11, -6, 4);
+    ctx.quadraticCurveTo(-8, 0, 0, -9);
+    ctx.fillStyle = '#ffc61a';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#3a2208';
+    ctx.stroke();
+    ctx.restore();
   }
 
   function draw(ctx, state, vt, dt) {
@@ -215,12 +383,15 @@
     var step = screen === 'playing' ? dt : 0;
     if (screen === 'playing' || screen === 'paused') { drawCount(ctx, state, step); }
     drawTop(ctx, state, vt, step);
-    drawBanners(ctx, state, step);
+    drawCombo(ctx, state, step);
+    drawFever(ctx, state, vt, step);
+    drawBanners(ctx, state, step, vt);
   }
 
   var api = {
     reset: reset, draw: draw, drawEnemyHp: drawEnemyHp,
-    pulseWeapon: pulseWeapon, showBoss: showBoss
+    pulseWeapon: pulseWeapon, showBoss: showBoss, bossBattle: bossBattle,
+    comboState: function () { return { combo: lastCombo, mult: lastMult, pop: comboPop }; }
   };
   if (IS_NODE) { module.exports = api; } else { BB.hud = api; }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

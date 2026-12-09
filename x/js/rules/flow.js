@@ -11,7 +11,7 @@
   var world = dep('world', './world.js');
 
   function startSnapshot() {
-    return { stageIndex: 0, count: config.START_COUNT, weapon: 'normal', score: 0 };
+    return { stageIndex: 0, count: config.START_COUNT, weapon: 'normal', score: 0, runStars: [0, 0, 0] };
   }
 
   function createInitialState(best) {
@@ -20,9 +20,10 @@
     return s;
   }
 
-  function startGame(state) {
+  /** 種は呼び出し側（main.js）が作って渡す。省略時は既定の種（テスト用）。flow は受け取って createStageState に渡すだけ */
+  function startGame(state, seed) {
     if (state.screen !== 'title') return state;
-    return world.createStageState(startSnapshot(), state.best);
+    return world.createStageState(startSnapshot(), state.best, undefined, seed);
   }
 
   /** 浅いコピーに screen だけ差し替えた新しい状態（引数は変えない） */
@@ -52,20 +53,22 @@
     return state.screen === 'playing' ? pause(state) : state;
   }
 
-  function nextStage(state) {
+  function nextStage(state, seed) {
     if (state.screen !== 'stageClear') return state;
     if (state.stageIndex < config.STAGE_COUNT - 1) {
       return world.createStageState(
-        { stageIndex: state.stageIndex + 1, count: state.count, weapon: state.weapon, score: state.score }, state.best);
+        { stageIndex: state.stageIndex + 1, count: state.count, weapon: state.weapon, score: state.score,
+          runStars: state.runStars.slice() }, state.best, undefined, seed);
     }
     var done = withScreen(state, 'allClear');
     done.best = Math.max(state.best, Math.floor(state.score));
     return done;
   }
 
-  function retry(state) {
+  /** 「もう一度」: スナップショットの数・武器・スコアに戻し、ガチャは新しい種で引き直す */
+  function retry(state, seed) {
     if (state.screen !== 'gameOver') return state;
-    return world.createStageState(state.snapshot, state.best);
+    return world.createStageState(state.snapshot, state.best, undefined, seed);
   }
 
   function toTitle(state) {
