@@ -593,7 +593,7 @@
 
   function showTitle() {
     screen = 'title'; best = R.loadBest(storage);
-    setOverlay('<div class="beeLogo">🐝🐝🐝</div><h1>ぶんぶん大行進</h1>' +
+    setOverlay('<div class="beeLogo">🐝🐝🐝</div><h1>ぶんぶん大行進</h1><p style="margin:0 0 4px;font-size:12px;color:#8a4b00">素の Opus5.5 作成バージョン</p>' +
       '<p>ミツバチの群れを育てて<br>スズメバチ軍団を押し切れ！</p>' + helpHtml() +
       '<p class="big">最高記録: ' + best + '</p>' +
       '<button class="btn" data-act="start">スタート</button>');
