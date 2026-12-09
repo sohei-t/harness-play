@@ -1,6 +1,9 @@
 /*
  * ぶんぶん大行進 — ルール側（描画・音・入力から独立した計算部分）
  * ブラウザでは window.BeeRules、Node では require() で使える。
+ *
+ * v2: 分かれ道ガチャ（中身の見えない扉）/ 武器ガチャ（必ずどれか取る）/
+ *     コンボ＆フィーバー / ハチミツと巣の強化（遊ぶほど少し強くなる）
  */
 (function (root, factory) {
   var api = factory();
@@ -12,20 +15,30 @@
   // ---------- 定数 ----------
   var VIEW_W = 360, VIEW_H = 640;
   var ROAD_L = 28, ROAD_R = 332;
-  var SWARM_Y = 520;             // 群れの画面上の y（固定）
-  var SCROLL_SPEED = 130;        // 道が流れる速さ（単位/秒）
-  var ENEMY_WALK = 40;           // 敵が自分から迫ってくる速さ
+  var SWARM_Y = 520;
+  var SCROLL_SPEED = 130;
+  var ENEMY_WALK = 40;
   var BULLET_SPEED = 820;
-  var BOSS_HOLD_Y = 150;         // ボスがここまで来たら道のスクロールが止まる
-  var BOSS_SPEED = 16;           // その後ボスが群れへ迫る速さ
-  var MAX_DT = 0.05;             // 1コマの最大経過時間
-  var SUB_DT = 1 / 120;          // 内部の刻み
+  var BOSS_HOLD_Y = 150;
+  var BOSS_SPEED = 16;
+  var MAX_DT = 0.05;
+  var SUB_DT = 1 / 120;
   var MAX_COUNT = 999;
   var START_COUNT = 10;
   var DPS_CAP = 200;
   var BLAST_RADIUS = 70;
   var BLAST_RATIO = 0.5;
   var KEY_SPEED = 300;
+  var WALL_LEN = 260;
+  function meetDist(at) { return at * SCROLL_SPEED / (SCROLL_SPEED + ENEMY_WALK); }          // 分かれ道の壁の長さ（＝入ったら約2秒は抜けられない）
+  var LANE_MARGIN = 16;
+  var LANES = [[ROAD_L, 129], [129, 231], [231, ROAD_R]];
+
+  // コンボ・フィーバー
+  var COMBO_WINDOW = 1.6;      // この秒数撃破が途切れるとコンボ終了
+  var FEVER_AT = 25;           // このコンボ数でフィーバー
+  var FEVER_BASE = 6;          // フィーバー秒数（強化で延びる）
+  var FEVER_MUL = 2;           // フィーバー中の火力・スコア倍率
 
   var WEAPONS = {
     normal:  { id: 'normal',  name: 'ノーマル',   interval: 0.8, coef: 1.0 },
@@ -33,13 +46,29 @@
     bazooka: { id: 'bazooka', name: 'バズーカ',   interval: 1.5, coef: 1.2 },
     laser:   { id: 'laser',   name: 'レーザー',   interval: 0,   coef: 1.0 }
   };
+  var GACHA_WEAPONS = ['machine', 'bazooka', 'laser'];
+  var SAME_WEAPON_BONUS = 15;  // 武器ガチャで同じ武器が出たら仲間+15
 
-  var ENEMY_TYPES = {
-    grunt: { r: 13 },
-    elite: { r: 19 },
-    giant: { r: 30 },
-    boss:  { r: 54 }
+  var ENEMY_TYPES = { grunt: { r: 13 }, elite: { r: 19 }, giant: { r: 30 }, boss: { r: 54 } };
+
+  // 巣の強化（ハチミツで買う。localStorage に保存）
+  var UPGRADES = {
+    start: { name: 'はじめの仲間', desc: '開始時の数 +5', max: 6, cost: [40, 90, 160, 260, 400, 600] },
+    luck:  { name: 'しあわせの蜜', desc: '？扉の当たりが出やすい', max: 3, cost: [80, 200, 420] },
+    fever: { name: 'フィーバー延長', desc: 'フィーバー +1.5秒', max: 3, cost: [60, 160, 340] }
   };
+
+  // ---------- 乱数（種つき。同じ種なら同じ結果＝テストできる） ----------
+  function makeRng(seed) {
+    var a = (seed >>> 0) || 1;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
 
   // ---------- 純粋な計算 ----------
   function clampCount(n) { n = Math.floor(n); return n > MAX_COUNT ? MAX_COUNT : n; }
@@ -58,93 +87,110 @@
     if (n > MAX_COUNT) n = MAX_COUNT;
     return n;
   }
+  function gateLabel(g) { return { '+': '+', '-': '−', 'x': '×', '/': '÷' }[g.op] + g.v; }
+  function isGoodGate(g) { return g.op === '+' || g.op === 'x'; }
 
-  function gateLabel(g) {
-    return { '+': '+', '-': '−', 'x': '×', '/': '÷' }[g.op] + g.v;
-  }
-
-  function totalDps(weaponId, count) {
-    return WEAPONS[weaponId].coef * Math.min(Math.max(count, 0), DPS_CAP);
-  }
+  function totalDps(weaponId, count) { return WEAPONS[weaponId].coef * Math.min(Math.max(count, 0), DPS_CAP); }
   function laneCount(count) { return Math.min(7, 1 + Math.floor(count / 20)); }
-  function shotDamage(weaponId, count) {
-    return totalDps(weaponId, count) * WEAPONS[weaponId].interval;
-  }
+  function shotDamage(weaponId, count) { return totalDps(weaponId, count) * WEAPONS[weaponId].interval; }
   function displayHp(hp) { return Math.max(0, Math.ceil(hp - 1e-9)); }
-
-  /** 相打ち: 数と敵の表示HPの少ないほうを双方から引く */
   function resolveContact(count, hp) {
     var m = Math.min(count, displayHp(hp));
     return { count: count - m, hp: hp - m, removed: m };
   }
-
   function swarmRadius(count) { return Math.min(46, 10 + Math.sqrt(count) * 2.6); }
+  function laneOf(x) { return x < LANES[0][1] ? 0 : x < LANES[1][1] ? 1 : 2; }
 
-  // ---------- ステージ（固定配置） ----------
-  function G(op, v) { return { op: op, v: v }; }
+  // ---------- ガチャの中身 ----------
+  // small / big はステージごとの「+N」の大きさ
+  function doorPool(kind, small, big, luck) {
+    luck = luck || 0;
+    if (kind === 'gold') {
+      return [
+        { w: 14 + luck * 3, op: 'x', v: 3, tag: 'JACKPOT' },
+        { w: 26 + luck * 3, op: 'x', v: 2 },
+        { w: 20, op: '+', v: big * 2 },
+        { w: Math.max(10, 22 - luck * 4), op: '/', v: 2 },
+        { w: Math.max(8, 18 - luck * 3), op: '-', v: big }
+      ];
+    }
+    return [ // mystery
+      { w: 30, op: '+', v: small },
+      { w: 22 + luck * 4, op: '+', v: big },
+      { w: 22 + luck * 3, op: 'x', v: 2 },
+      { w: Math.max(8, 16 - luck * 3), op: '-', v: small },
+      { w: Math.max(5, 10 - luck * 2), op: '/', v: 2 }
+    ];
+  }
+  function rollPool(pool, r) {
+    var sum = 0, i;
+    for (i = 0; i < pool.length; i++) sum += pool[i].w;
+    var t = r * sum;
+    for (i = 0; i < pool.length; i++) { t -= pool[i].w; if (t < 0) return pool[i]; }
+    return pool[pool.length - 1];
+  }
+  function rollWeapon(r) { return GACHA_WEAPONS[Math.min(2, Math.floor(r * 3))]; }
 
+  // ---------- ステージ（敵・扉・カプセルの位置は固定） ----------
+  // 扉: 'm' = ？扉, 'g' = ★金扉, [op, v] = 中身の見える安全扉
   var STAGE_DEFS = [
     {
-      name: 'ひだまり街道', travel: 8100,
-      hp: { grunt: 4, elite: 40, giant: 200, boss: 1400 },
-      gates: [
-        [700,  G('+', 10), G('-', 5)],
-        [1800, G('/', 2), G('x', 2)],
-        [2900, G('+', 20), G('-', 10)],
-        [4000, G('x', 2), G('-', 15)],
-        [5100, G('/', 2), G('+', 30)],
-        [6200, G('x', 2), G('/', 2)],
-        [7200, G('-', 20), G('+', 40)]
+      name: 'ひだまり街道', travel: 8100, small: 10, big: 30,
+      hp: { grunt: 3, elite: 30, giant: 150, boss: 800 },
+      branches: [
+        [700,  [['+', 5], 'm', 'g']],
+        [1900, ['m', ['+', 5], 'm']],
+        [2900, ['g', 'm', ['+', 7]]],
+        [4100, ['m', 'g', 'm']],
+        [5200, [['+', 10], 'm', 'g']],
+        [6200, ['m', ['+', 15], 'm']],
+        [7200, ['g', 'm', ['+', 15]]]
       ],
-      items: [[1250, 90, 'machine'], [4550, 270, 'bazooka']],
-      specials: [[2300, 'elite'], [3400, 'elite'], [4800, 'giant'], [5700, 'elite'], [6800, 'elite']]
+      weapons: [1350, 4650],
+      specials: [[2200, 'elite'], [2500, 'elite'], [3300, 'giant'], [3700, 'elite'], [5600, 'elite']]
     },
     {
-      name: 'れんげ峠', travel: 8300,
-      hp: { grunt: 8, elite: 80, giant: 400, boss: 3200 },
-      gates: [
-        [700,  G('x', 2), G('-', 30)],
-        [1800, G('-', 40), G('+', 40)],
-        [2900, G('/', 2), G('x', 2)],
-        [4000, G('+', 50), G('/', 2)],
-        [5100, G('-', 60), G('x', 2)],
-        [6200, G('x', 2), G('-', 80)],
-        [7300, G('/', 2), G('+', 60)]
+      name: 'れんげ峠', travel: 8300, small: 30, big: 80,
+      hp: { grunt: 6, elite: 60, giant: 300, boss: 3000 },
+      branches: [
+        [700,  ['m', ['+', 10], 'g']],
+        [1900, ['g', 'm', ['+', 15]]],
+        [2900, [['+', 20], 'g', 'm']],
+        [4100, ['m', 'm', 'g']],
+        [5200, ['g', ['+', 25], 'm']],
+        [6200, ['m', 'g', ['+', 25]]],
+        [7300, [['+', 30], 'm', 'g']]
       ],
-      items: [[1250, 270, 'laser'], [4550, 90, 'machine']],
-      specials: [[2300, 'elite'], [3400, 'giant'], [4800, 'elite'], [5700, 'elite'], [6700, 'giant'], [7700, 'elite']]
+      weapons: [1350, 4650],
+      specials: [[2150, 'elite'], [2500, 'elite'], [3250, 'giant'], [3700, 'elite'], [5450, 'giant'], [5800, 'elite']]
     },
     {
-      name: 'スズメバチ城', travel: 8500,
-      hp: { grunt: 12, elite: 120, giant: 600, boss: 4200 },
-      gates: [
-        [700,  G('-', 50), G('+', 50)],
-        [1800, G('x', 2), G('/', 2)],
-        [2900, G('/', 2), G('+', 80)],
-        [4000, G('+', 100), G('-', 100)],
-        [5100, G('x', 2), G('-', 120)],
-        [6200, G('-', 150), G('x', 2)],
-        [7300, G('+', 120), G('/', 2)]
+      name: 'スズメバチ城', travel: 8500, small: 60, big: 150,
+      hp: { grunt: 8, elite: 80, giant: 400, boss: 4800 },
+      branches: [
+        [700,  ['g', ['+', 20], 'm']],
+        [1900, ['m', 'g', ['+', 30]]],
+        [2900, [['+', 40], 'm', 'g']],
+        [4100, ['g', 'm', 'm']],
+        [5200, ['m', ['+', 50], 'g']],
+        [6200, ['g', 'm', ['+', 50]]],
+        [7300, ['m', ['+', 60], 'g']]
       ],
-      items: [[1250, 90, 'bazooka'], [4550, 270, 'laser']],
-      specials: [[2300, 'elite'], [3400, 'giant'], [4700, 'elite'], [5700, 'giant'], [6700, 'elite'], [7800, 'elite']]
+      weapons: [1350, 4650],
+      specials: [[2150, 'elite'], [2500, 'giant'], [3250, 'elite'], [3700, 'giant'], [5450, 'elite'], [5800, 'giant']]
     }
   ];
 
-  var GRUNT_SPACING = 230;      // 雑魚の行の間隔（接近速度170で約1.35秒）
+  var GRUNT_SPACING = 230;
   var GRUNT_START = 450;
 
-  /** ステージの配置を作る（乱数なし・常に同じ結果） */
   function buildStage(index) {
     var def = STAGE_DEFS[index];
     var enemies = [];
-    var specials = def.specials.map(function (s) { return { at: s[0], type: s[1], used: false }; });
     var row = 0;
     for (var at = GRUNT_START; at <= def.travel - 250; at += GRUNT_SPACING, row++) {
-      // 決まったパターンで 1〜3 匹の横並び
-      var pattern = row % 6;
       var xs;
-      switch (pattern) {
+      switch (row % 6) {
         case 0: xs = [180]; break;
         case 1: xs = [100, 260]; break;
         case 2: xs = [80, 180, 280]; break;
@@ -152,26 +198,34 @@
         case 4: xs = [70 + (row * 37) % 220]; break;
         default: xs = [90, 270];
       }
-      // 精鋭・巨大をこの行に混ぜる
-      var sp = null;
-      for (var k = 0; k < specials.length; k++) {
-        if (!specials[k].used && specials[k].at <= at) { sp = specials[k]; sp.used = true; break; }
-      }
-      xs.forEach(function (x, i) {
-        var type = (sp && i === Math.floor(xs.length / 2)) ? sp.type : 'grunt';
-        enemies.push(makeEnemy(type, def.hp[type], x, at));
-      });
+      xs.forEach(function (x) { enemies.push(makeEnemy('grunt', def.hp.grunt, x, at)); });
     }
+    // 精鋭・巨大は「群れと出会う地点 m」で指定し、雑魚の列の中に置く。
+    // 出会う地点は分かれ道の外（＝左右に避けられる場所）になるよう決めてある。
+    def.specials.forEach(function (sp, k) {
+      var spAt = Math.round(sp[0] * (SCROLL_SPEED + ENEMY_WALK) / SCROLL_SPEED);
+      enemies.push(makeEnemy(sp[1], def.hp[sp[1]], [180, 110, 250][k % 3], spAt));
+    });
+    enemies.sort(function (a, b) { return a.at - b.at; });
     var bossAt = def.travel + 450;
     var boss = makeEnemy('boss', def.hp.boss, 180, bossAt);
     enemies.push(boss);
-    var gates = def.gates.map(function (g, i) {
-      return { id: i, at: g[0], left: g[1], right: g[2], used: false, chosen: null };
+    var branches = def.branches.map(function (b, i) {
+      return {
+        id: i, at: b[0], kind: 'gate', used: false, lane: -1,
+        doors: b[1].map(function (d) {
+          if (typeof d === 'string') return { kind: d === 'g' ? 'gold' : 'mystery', gate: null };
+          return { kind: 'open', gate: { op: d[0], v: d[1] } };
+        })
+      };
     });
-    var items = def.items.map(function (it, i) {
-      return { id: i, at: it[0], x: it[1], weapon: it[2], taken: false };
+    def.weapons.forEach(function (wat, i) {
+      branches.push({ id: 100 + i, at: wat, kind: 'weapon', used: false, lane: -1,
+        doors: [{ kind: 'capsule' }, { kind: 'capsule' }, { kind: 'capsule' }] });
     });
-    return { index: index, name: def.name, travel: def.travel, bossAt: bossAt, boss: boss, enemies: enemies, gates: gates, items: items };
+    branches.sort(function (a, b) { return a.at - b.at; });
+    return { index: index, name: def.name, travel: def.travel, small: def.small, big: def.big,
+      bossAt: bossAt, boss: boss, enemies: enemies, branches: branches };
   }
 
   var nextEnemyId = 1;
@@ -179,62 +233,78 @@
     return { id: nextEnemyId++, type: type, hp: hp, maxHp: hp, x: x, at: at, r: ENEMY_TYPES[type].r, alive: true, hitT: 0 };
   }
 
+  // ---------- 巣の強化 ----------
+  function defaultMeta() { return { honey: 0, totalHoney: 0, start: 0, luck: 0, fever: 0, bestStage: 0 }; }
+  function upgradeCost(meta, key) {
+    var u = UPGRADES[key], lv = meta[key] || 0;
+    return lv >= u.max ? null : u.cost[lv];
+  }
+  function buyUpgrade(meta, key) {
+    var c = upgradeCost(meta, key);
+    if (c == null || meta.honey < c) return false;
+    meta.honey -= c; meta[key] = (meta[key] || 0) + 1;
+    return true;
+  }
+  function startCountFor(meta) { return START_COUNT + 5 * ((meta && meta.start) || 0); }
+  function feverTimeFor(meta) { return FEVER_BASE + 1.5 * ((meta && meta.fever) || 0); }
+  /** 1 回遊んで得られるハチミツ: スコア/40 ＋ 進んだステージのボーナス */
+  function honeyFor(score, stagesCleared) { return Math.floor(score / 40) + stagesCleared * 15; }
+  function stars(count) { return count >= 200 ? 3 : count >= 60 ? 2 : 1; }
+
   // ---------- ゲーム状態 ----------
-  function newGame() {
-    var s = { score: 0, stageIndex: 0 };
-    startStage(s, 0, START_COUNT, 'normal', 0);
+  function newGame(seed, meta) {
+    var s = { score: 0, stageIndex: 0, seed: (seed == null ? 12345 : seed) >>> 0, meta: meta || defaultMeta() };
+    s.rng = makeRng(s.seed);
+    startStage(s, 0, startCountFor(s.meta), 'normal', 0);
     return s;
   }
 
   function startStage(s, index, count, weapon, score) {
     s.stageIndex = index;
     s.stage = buildStage(index);
-    s.count = count;
-    s.weapon = weapon;
-    s.score = score;
+    s.count = count; s.weapon = weapon; s.score = score;
     s.stageStart = { count: count, weapon: weapon, score: score };
-    s.x = 180;
-    s.dist = 0;
-    s.time = 0;
-    s.fireT = 0;
-    s.bullets = [];
+    s.x = 180; s.dist = 0; s.time = 0; s.fireT = 0; s.bullets = [];
     s.laserOn = weapon === 'laser';
-    s.phase = 'play';     // play | clear | gameover | allclear
-    s.bossMode = false;
-    s.events = [];
+    s.phase = 'play'; s.bossMode = false; s.events = [];
+    s.combo = 0; s.comboT = 0; s.maxCombo = s.maxCombo || 0; s.fever = 0;
+    s.lockLane = -1;
+    if (!s.rng) s.rng = makeRng(s.seed || 1);
     return s;
   }
-
-  function retryStage(s) {
-    var st = s.stageStart;
-    return startStage(s, s.stageIndex, st.count, st.weapon, st.score);
-  }
-
+  function retryStage(s) { var st = s.stageStart; return startStage(s, s.stageIndex, st.count, st.weapon, st.score); }
   function nextStage(s) {
     if (s.stageIndex + 1 >= STAGE_DEFS.length) return s;
     return startStage(s, s.stageIndex + 1, s.count, s.weapon, s.score);
   }
+  function progress(s) { return Math.max(0, Math.min(1, s.dist / (s.stage.bossAt - (SWARM_Y - BOSS_HOLD_Y)))); }
 
   function enemyScreenY(s, e) { return SWARM_Y - (e.at - s.dist); }
 
-  function setTargetX(s, x) {
-    var r = swarmRadius(s.count) * 0.6;
-    s.x = Math.max(ROAD_L + r, Math.min(ROAD_R - r, x));
+  /** いま壁の間（分かれ道の中）にいるか。いれば何番目の道か */
+  function activeBranch(s) {
+    var bs = s.stage.branches;
+    for (var i = 0; i < bs.length; i++) {
+      var b = bs[i];
+      if (s.dist >= b.at - WALL_LEN && s.dist < b.at) return b;
+    }
+    return null;
   }
 
-  /**
-   * 1 コマ進める。input = { move: -1|0|1（キー）, dragDx: 数値（論理px） }
-   * 戻り値: このコマで起きた出来事の配列（効果音・演出用）
-   */
+  function setTargetX(s, x) {
+    var r = swarmRadius(s.count) * 0.6;
+    var lo = ROAD_L + r, hi = ROAD_R - r;
+    if (s.lockLane >= 0) { lo = LANES[s.lockLane][0] + LANE_MARGIN; hi = LANES[s.lockLane][1] - LANE_MARGIN; }
+    s.x = Math.max(lo, Math.min(hi, x));
+  }
+
   function step(s, dt, input) {
     s.events = [];
     if (s.phase !== 'play') return s.events;
     if (!(dt > 0)) return s.events;
     if (dt > MAX_DT) dt = MAX_DT;
     input = input || {};
-    // 入力（ドラッグはコマ全体で一度だけ反映）
-    var nx = s.x + (input.dragDx || 0);
-    setTargetX(s, nx);
+    setTargetX(s, s.x + (input.dragDx || 0));
     var n = Math.ceil(dt / SUB_DT - 1e-9);
     var h = dt / n;
     for (var i = 0; i < n && s.phase === 'play'; i++) {
@@ -248,16 +318,18 @@
     var st = s.stage;
     s.time += dt;
     var boss = st.boss;
-    // 道の前進（ボスが定位置に来たら止まる）
     var prevDist = s.dist;
     if (!s.bossMode) {
       s.dist += SCROLL_SPEED * dt;
       if (boss && boss.alive && enemyScreenY(s, boss) >= BOSS_HOLD_Y) {
         s.bossMode = true;
         s.dist = boss.at - (SWARM_Y - BOSS_HOLD_Y);
+        s.events.push({ type: 'boss' });
       }
     }
-    // 敵の移動
+    // コンボ・フィーバーの時間
+    if (s.comboT > 0) { s.comboT -= dt; if (s.comboT <= 0) { if (s.combo >= 5) s.events.push({ type: 'comboEnd', combo: s.combo }); s.combo = 0; } }
+    if (s.fever > 0) { s.fever -= dt; if (s.fever <= 0) { s.fever = 0; s.events.push({ type: 'feverEnd' }); } }
     for (var i = 0; i < st.enemies.length; i++) {
       var e = st.enemies[i];
       if (!e.alive) continue;
@@ -265,40 +337,25 @@
       if (e.type === 'boss') { if (s.bossMode) e.at -= BOSS_SPEED * dt; }
       else e.at -= ENEMY_WALK * dt;
     }
-    // ゲート
-    for (i = 0; i < st.gates.length; i++) {
-      var g = st.gates[i];
-      if (g.used) continue;
-      if (prevDist < g.at && s.dist >= g.at) {
-        g.used = true;
-        g.chosen = s.x < VIEW_W / 2 ? 'left' : 'right';
-        var gate = g[g.chosen];
-        var before = s.count;
-        s.count = applyGate(s.count, gate);
-        s.events.push({ type: 'gate', gate: gate, side: g.chosen, before: before, after: s.count, good: s.count >= before });
-      }
+    // 分かれ道: 壁に入ったら道が決まり、抜けるまで出られない
+    var ab = activeBranch(s);
+    if (ab) {
+      if (ab.lane < 0) { ab.lane = laneOf(s.x); s.events.push({ type: 'enterLane', branch: ab, lane: ab.lane }); }
+      s.lockLane = ab.lane; setTargetX(s, s.x);
+    } else s.lockLane = -1;
+    for (i = 0; i < st.branches.length; i++) {
+      var b = st.branches[i];
+      if (b.used || !(prevDist < b.at && s.dist >= b.at)) continue;
+      b.used = true;
+      if (b.lane < 0) b.lane = laneOf(s.x);
+      var door = b.doors[b.lane];
+      if (b.kind === 'weapon') openCapsule(s, b, door);
+      else openDoor(s, b, door);
+      s.lockLane = -1;
     }
-    // 武器アイテム
-    var sr = swarmRadius(s.count);
-    for (i = 0; i < st.items.length; i++) {
-      var it = st.items[i];
-      if (it.taken) continue;
-      if (prevDist < it.at && s.dist >= it.at) {
-        if (Math.abs(it.x - s.x) < 22 + sr) {
-          it.taken = true;
-          if (s.weapon !== it.weapon) {
-            s.weapon = it.weapon; s.fireT = 0;
-            s.events.push({ type: 'weapon', weapon: it.weapon });
-          }
-        } else {
-          it.taken = true; it.missed = true;
-        }
-      }
-    }
-    // 射撃
     fire(s, dt);
     moveBullets(s, dt);
-    // 接触（相打ち）
+    var sr = swarmRadius(s.count);
     for (i = 0; i < st.enemies.length; i++) {
       e = st.enemies[i];
       if (!e.alive) continue;
@@ -315,16 +372,58 @@
         }
         sr = swarmRadius(s.count);
       } else if (ey > VIEW_H + 60) {
-        e.alive = false; e.passed = true; // 横をすり抜けた敵は画面外へ
+        e.alive = false; e.passed = true;
       }
+    }
+  }
+
+  function openDoor(s, b, door) {
+    var hidden = door.kind !== 'open';
+    if (hidden) {
+      var pool = doorPool(door.kind, s.stage.small, s.stage.big, s.meta.luck);
+      var pick = rollPool(pool, s.rng());
+      door.gate = { op: pick.op, v: pick.v };
+      door.tag = pick.tag || null;
+    }
+    // 他の扉の中身も見せる（「あっちなら…！」と思わせる）
+    b.doors.forEach(function (d) {
+      if (d !== door && !d.gate) {
+        var p = rollPool(doorPool(d.kind, s.stage.small, s.stage.big, s.meta.luck), s.rng());
+        d.gate = { op: p.op, v: p.v }; d.tag = p.tag || null; d.ghost = true;
+      }
+    });
+    var before = s.count;
+    s.count = applyGate(s.count, door.gate);
+    s.events.push({ type: 'gate', gate: door.gate, kind: door.kind, tag: door.tag, hidden: hidden,
+      before: before, after: s.count, good: s.count >= before, lane: b.lane });
+  }
+
+  function openCapsule(s, b, door) {
+    var w = rollWeapon(s.rng());
+    door.weapon = w;
+    b.doors.forEach(function (d) { if (d !== door) { d.weapon = rollWeapon(s.rng()); d.ghost = true; } });
+    if (w === s.weapon) {
+      var before = s.count;
+      s.count = clampCount(s.count + SAME_WEAPON_BONUS);
+      s.events.push({ type: 'weaponSame', weapon: w, before: before, after: s.count, lane: b.lane });
+    } else {
+      s.weapon = w; s.fireT = 0;
+      s.events.push({ type: 'weapon', weapon: w, lane: b.lane });
     }
   }
 
   function killEnemy(s, e, ey) {
     if (!e.alive) return;
     e.alive = false;
-    s.score += e.maxHp;
-    s.events.push({ type: 'kill', enemy: e, x: e.x, y: ey });
+    var mul = s.fever > 0 ? FEVER_MUL : 1;
+    s.score += e.maxHp * mul;
+    s.combo += 1; s.comboT = COMBO_WINDOW;
+    if (s.combo > s.maxCombo) s.maxCombo = s.combo;
+    s.events.push({ type: 'kill', enemy: e, x: e.x, y: ey, combo: s.combo, mul: mul });
+    if (s.fever <= 0 && s.combo > 0 && s.combo % FEVER_AT === 0) {
+      s.fever = feverTimeFor(s.meta);
+      s.events.push({ type: 'fever', time: s.fever });
+    }
     if (e.type === 'boss') {
       s.score += s.count * 10;
       var last = s.stageIndex + 1 >= STAGE_DEFS.length;
@@ -345,13 +444,15 @@
     for (var i = 0; i < lanes; i++) out.push((i - (lanes - 1) / 2) * 9);
     return out;
   }
+  function feverMul(s) { return s.fever > 0 ? FEVER_MUL : 1; }
 
   function fire(s, dt) {
     var w = WEAPONS[s.weapon];
+    var fm = feverMul(s);
     if (s.weapon === 'laser') {
       s.laserOn = true;
-      var dps = totalDps('laser', s.count);
-      var hw = laserHalfWidth(s.count);
+      var dps = totalDps('laser', s.count) * fm;
+      var hw = laserHalfWidth(s.count) * (fm > 1 ? 1.5 : 1);
       var es = s.stage.enemies;
       for (var i = 0; i < es.length; i++) {
         var e = es[i];
@@ -367,15 +468,12 @@
     while (s.fireT >= w.interval - 1e-9) {
       s.fireT -= w.interval;
       var lanes = laneCount(s.count);
-      var per = shotDamage(s.weapon, s.count) / lanes;
+      var per = shotDamage(s.weapon, s.count) * fm / lanes;
       var offs = laneOffsets(lanes);
-      for (var k = 0; k < lanes; k++) {
-        s.bullets.push({ x: s.x + offs[k], y: SWARM_Y - 18, dmg: per, weapon: s.weapon });
-      }
+      for (var k = 0; k < lanes; k++) s.bullets.push({ x: s.x + offs[k], y: SWARM_Y - 18, dmg: per, weapon: s.weapon, fever: fm > 1 });
       s.events.push({ type: 'shoot', weapon: s.weapon, lanes: lanes });
     }
   }
-
   function laserHalfWidth(count) { return 3 + laneCount(count) * 3; }
 
   function moveBullets(s, dt) {
@@ -418,7 +516,7 @@
     s.events.push({ type: 'explode', x: center.x, y: cy, r: BLAST_RADIUS });
   }
 
-  // ---------- スコア保存（localStorage が無くても落ちない） ----------
+  // ---------- 保存（localStorage が無くても落ちない） ----------
   function loadBest(storage) {
     try { var v = parseInt(storage && storage.getItem('bunbun-best'), 10); return isFinite(v) ? v : 0; }
     catch (e) { return 0; }
@@ -426,22 +524,38 @@
   function saveBest(storage, score) {
     var best = loadBest(storage);
     if (score > best) {
-      try { storage && storage.setItem('bunbun-best', String(score)); } catch (e) { /* 保存できなくても続行 */ }
+      try { storage && storage.setItem('bunbun-best', String(score)); } catch (e) { /* 続行 */ }
       return score;
     }
     return best;
   }
+  function loadMeta(storage) {
+    var m = defaultMeta();
+    try {
+      var raw = storage && storage.getItem('bunbun-meta');
+      if (raw) { var o = JSON.parse(raw); for (var k in m) if (typeof o[k] === 'number' && isFinite(o[k])) m[k] = o[k]; }
+    } catch (e) { /* 既定値で続行 */ }
+    return m;
+  }
+  function saveMeta(storage, meta) {
+    try { storage && storage.setItem('bunbun-meta', JSON.stringify(meta)); return true; } catch (e) { return false; }
+  }
 
   return {
-    VIEW_W: VIEW_W, VIEW_H: VIEW_H, ROAD_L: ROAD_L, ROAD_R: ROAD_R, SWARM_Y: SWARM_Y,
+    VIEW_W: VIEW_W, VIEW_H: VIEW_H, ROAD_L: ROAD_L, ROAD_R: ROAD_R, SWARM_Y: SWARM_Y, LANES: LANES, WALL_LEN: WALL_LEN,
     SCROLL_SPEED: SCROLL_SPEED, ENEMY_WALK: ENEMY_WALK, BOSS_HOLD_Y: BOSS_HOLD_Y, BOSS_SPEED: BOSS_SPEED,
     MAX_DT: MAX_DT, MAX_COUNT: MAX_COUNT, START_COUNT: START_COUNT, BLAST_RADIUS: BLAST_RADIUS,
-    WEAPONS: WEAPONS, ENEMY_TYPES: ENEMY_TYPES, STAGE_DEFS: STAGE_DEFS, GRUNT_SPACING: GRUNT_SPACING,
-    clampCount: clampCount, applyGate: applyGate, gateLabel: gateLabel, totalDps: totalDps,
-    laneCount: laneCount, shotDamage: shotDamage, displayHp: displayHp, resolveContact: resolveContact,
-    swarmRadius: swarmRadius, laserHalfWidth: laserHalfWidth, buildStage: buildStage,
+    WEAPONS: WEAPONS, GACHA_WEAPONS: GACHA_WEAPONS, SAME_WEAPON_BONUS: SAME_WEAPON_BONUS,
+    ENEMY_TYPES: ENEMY_TYPES, STAGE_DEFS: STAGE_DEFS, GRUNT_SPACING: GRUNT_SPACING, UPGRADES: UPGRADES,
+    COMBO_WINDOW: COMBO_WINDOW, FEVER_AT: FEVER_AT, FEVER_MUL: FEVER_MUL,
+    makeRng: makeRng, meetDist: meetDist, clampCount: clampCount, applyGate: applyGate, gateLabel: gateLabel, isGoodGate: isGoodGate,
+    totalDps: totalDps, laneCount: laneCount, shotDamage: shotDamage, displayHp: displayHp, resolveContact: resolveContact,
+    swarmRadius: swarmRadius, laserHalfWidth: laserHalfWidth, laneOf: laneOf, doorPool: doorPool, rollPool: rollPool,
+    rollWeapon: rollWeapon, buildStage: buildStage, activeBranch: activeBranch, progress: progress,
     newGame: newGame, startStage: startStage, retryStage: retryStage, nextStage: nextStage,
     enemyScreenY: enemyScreenY, setTargetX: setTargetX, step: step, damage: damage,
-    loadBest: loadBest, saveBest: saveBest
+    defaultMeta: defaultMeta, upgradeCost: upgradeCost, buyUpgrade: buyUpgrade, startCountFor: startCountFor,
+    feverTimeFor: feverTimeFor, honeyFor: honeyFor, stars: stars,
+    loadBest: loadBest, saveBest: saveBest, loadMeta: loadMeta, saveMeta: saveMeta
   };
 });

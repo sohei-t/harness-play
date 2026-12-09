@@ -50,3 +50,16 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .btn.sub { background: linear-gradient(#fff, #e8dcc0); box-shadow: 0 5px 0 #a08a60; font-size: 17px; }
 .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #a35a00; }
 .beeLogo { font-size: 44px; line-height: 1; }
+.badge { display: inline-block; font-size: 11px; background: #ff4a6a; color: #fff; border-radius: 8px; padding: 1px 6px; vertical-align: middle; animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: .55; } }
+.panel .stars { font-size: 34px; color: #f5a800; margin: 0; letter-spacing: 4px; text-shadow: 0 2px 0 #8a5a00; }
+.panel .honey { font-weight: bold; color: #a85a00; }
+.bar { height: 12px; border-radius: 6px; background: rgba(0,0,0,.15); overflow: hidden; margin: 4px 0 8px; }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffcf3a, #ff7a3a); }
+.upg { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; background: rgba(255,255,255,.6); border-radius: 12px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
+.upg small { color: #6a4a20; }
+.upg .dots { color: #f59a0b; letter-spacing: 2px; }
+.buy { min-width: 76px; min-height: 44px; border: none; border-radius: 12px; font-weight: bold; font-size: 15px; font-family: inherit;
+  background: linear-gradient(#ffcf3a, #f59a0b); color: #4a2600; box-shadow: 0 3px 0 #a35a00; cursor: pointer; touch-action: manipulation; }
+.buy:disabled { background: #d8ccb0; color: #8a7a60; box-shadow: none; }
+.panel { max-height: calc(100% - 8px); overflow-y: auto; }

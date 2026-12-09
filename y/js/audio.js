@@ -67,6 +67,18 @@
     weapon: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.12, 'square', 0.08, null, i * 0.06); }); },
     contact: function () { tone(220, 0.08, 'square', 0.06, 110); },
     gameover: function () { [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0.35, 'triangle', 0.2, f * 0.97, i * 0.25); }); },
+    lock: function () { tone(300, 0.08, 'square', 0.1, 600); tone(600, 0.1, 'square', 0.08, null, 0.06); },
+    tick: function (k) { tone(900 + k * 900, 0.03, 'square', 0.05); },
+    reveal: function () { tone(1568, 0.25, 'triangle', 0.1); },
+    jackpot: function () {
+      [523, 659, 784, 1047, 1319, 1568, 2093].forEach(function (f, i) { tone(f, 0.18, 'square', 0.09, null, i * 0.05); });
+      [1047, 1319, 1568].forEach(function (f) { tone(f, 0.8, 'triangle', 0.08, null, 0.4); });
+      noise(0.6, 0.15, 6000);
+    },
+    fever: function () { [392, 523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.14, 'sawtooth', 0.07, null, i * 0.06); }); },
+    combo: function (c) { tone(880 + Math.min(c, 100) * 8, 0.1, 'triangle', 0.1); },
+    boss: function () { tone(110, 0.6, 'sawtooth', 0.15, 80); tone(116, 0.6, 'sawtooth', 0.12, 82, 0.3); },
+    buy: function () { [784, 1047, 1319].forEach(function (f, i) { tone(f, 0.12, 'triangle', 0.12, null, i * 0.07); }); },
     clear: function () { [523, 659, 784, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.2, 'square', 0.1, null, i * 0.12); tone(f / 2, 0.2, 'triangle', 0.12, null, i * 0.12); }); }
   };
 

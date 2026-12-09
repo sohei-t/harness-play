@@ -15,8 +15,11 @@
   var MAX_DRAW_BEES = 60, MAX_PARTICLES = 260, MAX_TEXTS = 32;
   var cssScale = 1, dpr = 1;
   var screen = 'title';           // title | play | paused | clear | gameover | allclear
-  var game = R.newGame();
+  var meta = R.loadMeta(storage);
+  var game = R.newGame(1, meta);
   var best = R.loadBest(storage);
+  var bannerText = '', bannerColor = '#ffd23a', tickT = 0, lastEndHtml = '', honeyGot = 0;
+  function banner(text, color, t) { bannerText = text; bannerColor = color || '#ffd23a'; bannerT = t || 1.6; }
   var particles = [], texts = [], rings = [];
   var shake = 0, clock = 0, scrollVis = 0, hintT = 0, bannerT = 0;
   var isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -231,19 +234,39 @@
           A.play('kill', t);
           var n = { grunt: 8, elite: 16, giant: 26, boss: 80 }[t];
           burst(e.x, e.y, n, DEBRIS[t], t === 'boss' ? 360 : 180, t === 'boss' ? 7 : 3.5);
-          addText(e.x, e.y - 10, '+' + e.enemy.maxHp, '#fff3a0', t === 'grunt' ? 13 : t === 'boss' ? 30 : 18);
+          addText(e.x, e.y - 10, '+' + (e.enemy.maxHp * e.mul) + (e.mul > 1 ? '×2' : ''), e.mul > 1 ? '#ffb030' : '#fff3a0', t === 'grunt' ? 13 : t === 'boss' ? 30 : 18);
+          if (e.combo % 10 === 0) { addText(W - 70, 150, e.combo + ' COMBO!', '#ffe14a', 22); A.play('combo', e.combo); }
           if (t === 'boss') { shake = 22; rings.push({ x: e.x, y: e.y, r: 10, max: 220, t: 0 }); }
           break;
+        case 'enterLane': A.play('lock'); break;
         case 'gate':
-          A.play('gate', e.good);
           var diff = e.after - e.before;
-          addText(game.x, SY - 40, (diff >= 0 ? '+' : '') + diff, e.good ? '#8dffb0' : '#ff7a7a', 30);
+          var lx = [78, 180, 282][e.lane];
+          if (e.tag === 'JACKPOT') {
+            A.play('jackpot'); shake = 14; banner('JACKPOT!! ×3', '#ffe14a', 2);
+            burst(lx, SY - 60, 60, ['#ffe14a', '#ff5ab0', '#5ae0ff', '#ffffff', '#8aff7a'], 320, 4);
+          } else if (e.good) {
+            A.play('gate', true);
+            if (e.hidden) { A.play('reveal', true); if (e.gate.op === 'x') banner('当たり！ ' + R.gateLabel(e.gate), '#8dffb0', 1.2); }
+          } else {
+            A.play('gate', false); shake = Math.max(shake, 6);
+            if (e.hidden) banner('ハズレ… ' + R.gateLabel(e.gate), '#ff8a8a', 1.1);
+          }
+          addText(game.x, SY - 40, (diff >= 0 ? '+' : '') + diff, e.good ? '#8dffb0' : '#ff7a7a', 32);
           burst(game.x, SY - 10, 14, e.good ? ['#9affb8', '#fff', '#ffe066'] : ['#ff7070', '#552222'], 160, 3);
           break;
         case 'weapon':
           A.play('weapon');
-          addText(game.x, SY - 60, R.WEAPONS[e.weapon].name + '！', '#ffffff', 24);
-          burst(game.x, SY, 20, ['#80e0ff', '#fff', '#ffe066'], 200, 3); break;
+          banner(R.WEAPONS[e.weapon].name + ' GET!', WEAPON_COLOR[e.weapon], 1.4);
+          burst(game.x, SY, 26, [WEAPON_COLOR[e.weapon], '#fff', '#ffe066'], 220, 3); break;
+        case 'weaponSame':
+          A.play('weapon');
+          banner('同じ武器 → 仲間+' + (e.after - e.before), '#8dffb0', 1.4);
+          addText(game.x, SY - 40, '+' + (e.after - e.before), '#8dffb0', 30); break;
+        case 'fever':
+          A.play('fever'); banner('FEVER!! 火力×2', '#ffb030', 1.8); shake = Math.max(shake, 8);
+          burst(game.x, SY - 20, 40, ['#ffe14a', '#ff9a2a', '#fff'], 260, 3.5); break;
+        case 'boss': banner('ボス出現！', '#ff6a6a', 1.8); A.play('boss'); break;
         case 'contact':
           A.play('contact');
           if (e.removed > 0) addText(game.x + (Math.random() - 0.5) * 30, SY - 20, '-' + e.removed, '#ff5a5a', 16);
@@ -302,20 +325,86 @@
   var WEAPON_COLOR = { normal: '#ffe14a', machine: '#ff9a2a', bazooka: '#9a6aff', laser: '#3ad8ff' };
   var WEAPON_ICON = { normal: '●', machine: '⋮', bazooka: '◉', laser: '|' };
 
-  function drawItem(it, y) {
-    var bob = Math.sin(clock * 4 + it.id) * 4, x = it.x, col = WEAPON_COLOR[it.weapon];
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y + 22, 18, 5, 0, 0, 7); ctx.fill();
-    var glow = ctx.createRadialGradient(x, y + bob, 4, x, y + bob, 40);
-    glow.addColorStop(0, col); glow.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.globalAlpha = 0.5 + 0.2 * Math.sin(clock * 6); ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y + bob, 40, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-    var gr = ctx.createLinearGradient(0, y + bob - 20, 0, y + bob + 20);
-    gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, col);
-    ctx.fillStyle = gr; ctx.strokeStyle = '#3a2508'; ctx.lineWidth = 2.5;
-    ctx.save(); ctx.translate(x, y + bob); ctx.rotate(Math.PI / 4); roundRect(-16, -16, 32, 32, 7); ctx.fill(); ctx.stroke(); ctx.restore();
-    ctx.fillStyle = '#3a2508'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(WEAPON_ICON[it.weapon], x, y + bob + 1);
-    ctx.font = 'bold 12px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#3a2508'; ctx.fillStyle = '#fff';
-    ctx.strokeText(R.WEAPONS[it.weapon].name, x, y + bob + 32); ctx.fillText(R.WEAPONS[it.weapon].name, x, y + bob + 32);
+  var MYSTERY_COLORS = ['#c89aff', '#7a3ad8', '#3a1470'], GOLD_COLORS = ['#fff3a0', '#f5b800', '#8a5a00'];
+  function rouletteLabels(b, d) {
+    var st = game.stage;
+    if (d.kind === 'capsule') return R.GACHA_WEAPONS.map(function (w) { return R.WEAPONS[w].name; });
+    var pool = R.doorPool(d.kind, st.small, st.big, meta.luck);
+    return pool.map(function (p) { return R.gateLabel(p); });
+  }
+
+  function drawHedge(x, yTop, yBot) {
+    yTop = Math.max(-20, yTop); yBot = Math.min(H + 20, yBot);
+    if (yBot <= yTop) return;
+    ctx.fillStyle = 'rgba(30,50,10,0.3)'; ctx.fillRect(x - 5, yTop + 6, 16, yBot - yTop);
+    var g = ctx.createLinearGradient(x - 8, 0, x + 8, 0);
+    g.addColorStop(0, '#2f7a24'); g.addColorStop(0.5, '#5fc04a'); g.addColorStop(1, '#2a6a1e');
+    ctx.fillStyle = g; roundRect(x - 8, yTop, 16, yBot - yTop, 8); ctx.fill();
+    for (var yy = yTop + 10; yy < yBot - 4; yy += 22) {
+      ctx.fillStyle = ['#ff8fb5', '#fff1a0', '#ffffff'][Math.floor(yy / 22) % 3];
+      ctx.beginPath(); ctx.arc(x + ((yy / 22) % 2 ? 3 : -3), yy, 3, 0, 7); ctx.fill();
+    }
+  }
+
+  function drawDoor(b, d, idx, y, alpha) {
+    var lane = R.LANES[idx], x0 = lane[0] + 5, x1 = lane[1] - 5, cx = (x0 + x1) / 2, h = 54;
+    var chosen = b.lane === idx, revealed = b.used;
+    ctx.save(); ctx.globalAlpha = alpha;
+    var cols, label, sub = '';
+    if (d.kind === 'capsule') {
+      if (revealed) { label = R.WEAPONS[d.weapon].name; cols = [WEAPON_COLOR[d.weapon], '#5a3a10', '#2a1a04']; }
+      else if (chosen) { var L = rouletteLabels(b, d); label = L[Math.floor(clock * 14) % L.length]; cols = ['#ffffff', '#5ac8ff', '#10406a']; }
+      else { label = '？'; cols = ['#e0f6ff', '#5ac8ff', '#10406a']; sub = '武器'; }
+    } else if (revealed || d.kind === 'open') {
+      label = R.gateLabel(d.gate); cols = gateColor(d.gate);
+      if (d.tag === 'JACKPOT') cols = GOLD_COLORS;
+    } else if (chosen) {
+      var L2 = rouletteLabels(b, d); label = L2[Math.floor(clock * 16) % L2.length];
+      cols = d.kind === 'gold' ? GOLD_COLORS : MYSTERY_COLORS;
+    } else {
+      label = d.kind === 'gold' ? '★？' : '？'; cols = d.kind === 'gold' ? GOLD_COLORS : MYSTERY_COLORS;
+      sub = d.kind === 'gold' ? '大当たり or 大ハズレ' : 'なにが出る？';
+    }
+    if (revealed && !chosen) ctx.globalAlpha = alpha * 0.45;
+    var pulse = chosen && !revealed ? 1 + Math.sin(clock * 18) * 0.04 : 1;
+    ctx.translate(cx, y); ctx.scale(pulse, pulse);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(0, h / 2 + 6, (x1 - x0) / 2, 6, 0, 0, 7); ctx.fill();
+    var gr = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    gr.addColorStop(0, cols[0]); gr.addColorStop(1, cols[1]);
+    ctx.fillStyle = gr; roundRect(-(x1 - x0) / 2, -h / 2, x1 - x0, h, 12); ctx.fill();
+    ctx.strokeStyle = cols[2]; ctx.lineWidth = chosen ? 4 : 3; ctx.stroke();
+    if ((d.kind === 'gold' || d.kind === 'mystery') && !revealed) {
+      // きらめき
+      var sx = Math.sin(clock * 3 + idx) * (x1 - x0) * 0.4;
+      var sh = ctx.createLinearGradient(sx - 20, 0, sx + 20, 0);
+      sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(255,255,255,0.55)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sh; roundRect(-(x1 - x0) / 2, -h / 2, x1 - x0, h, 12); ctx.fill();
+    }
+    var fs = label.length > 4 ? 17 : 28;
+    ctx.font = 'bold ' + fs + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5; ctx.strokeStyle = cols[2]; ctx.strokeText(label, 0, sub ? -4 : 2);
+    ctx.fillStyle = '#fff'; ctx.fillText(label, 0, sub ? -4 : 2);
+    if (sub) { ctx.font = 'bold 9px sans-serif'; ctx.lineWidth = 3; ctx.strokeText(sub, 0, 17); ctx.fillText(sub, 0, 17); }
+    if (revealed && chosen) { ctx.globalAlpha = alpha * (0.4 + 0.3 * Math.sin(clock * 20)); ctx.fillStyle = '#fff'; roundRect(-(x1 - x0) / 2, -h / 2, x1 - x0, h, 12); ctx.fill(); }
+    ctx.restore();
+    if (d.kind === 'gold' && !revealed && Math.random() < 0.15) addParticle({ x: x0 + Math.random() * (x1 - x0), y: y - h / 2 + Math.random() * h, vx: 0, vy: -30, life: 0.5, size: 2.5, color: '#fff3a0', rot: 0, vr: 3 });
+  }
+
+  function drawBranch(b) {
+    var y = SY - (b.at - game.dist);
+    if (y < -60 || y - R.WALL_LEN > H + 40) return;
+    var fade = b.used ? Math.max(0, 1 - (game.dist - b.at) / 220) : 1;
+    // 分かれ道の壁（扉より手前＝下側に伸びる）
+    drawHedge(R.LANES[0][1], y, y + R.WALL_LEN);
+    drawHedge(R.LANES[1][1], y, y + R.WALL_LEN);
+    if (fade <= 0) return;
+    for (var i = 0; i < 3; i++) drawDoor(b, b.doors[i], i, y, fade);
+    if (b.used && fade > 0.3) {
+      // 他の扉の中身も見せる
+      ctx.save(); ctx.globalAlpha = fade; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(40,20,0,0.8)';
+      ctx.strokeText('ほかの扉の中身', W / 2, y - 38); ctx.fillText('ほかの扉の中身', W / 2, y - 38); ctx.restore();
+    }
   }
 
   function drawEnemy(e, y) {
@@ -345,6 +434,13 @@
       out.push([Math.cos(a) * rr, Math.sin(a) * rr * 0.75]);
     }
     out.key = key; formation = out; return out;
+  }
+
+  function drawFeverGlow() {
+    var rad = R.swarmRadius(game.count) + 30;
+    var g = ctx.createRadialGradient(game.x, SY, 4, game.x, SY, rad);
+    g.addColorStop(0, 'rgba(255,220,80,0.7)'); g.addColorStop(1, 'rgba(255,160,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(game.x, SY, rad, 0, 7); ctx.fill();
   }
 
   function drawSwarm() {
@@ -470,17 +566,49 @@
     // 操作ヒント
     if (hintT > 0) {
       ctx.globalAlpha = Math.min(1, hintT);
-      ctx.fillStyle = 'rgba(40,24,4,0.7)'; roundRect(30, 380, W - 60, 40, 14); ctx.fill();
+      ctx.fillStyle = 'rgba(40,24,4,0.7)'; roundRect(24, 378, W - 48, 66, 14); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 14px sans-serif';
       ctx.fillText(isTouch ? '👆 画面のどこでも 左右にスライド！' : 'ドラッグ または ← → / A D キーで移動', W / 2, 400);
+      ctx.font = '12px sans-serif'; ctx.fillText('分かれ道は入ったら最後。どの扉にする？', W / 2, 432);
       ctx.globalAlpha = 1;
     }
     if (bannerT > 0) {
-      ctx.globalAlpha = Math.min(1, bannerT);
-      ctx.textAlign = 'center'; ctx.font = 'bold 34px sans-serif'; ctx.lineWidth = 6; ctx.strokeStyle = '#5a2a00';
-      var txt = game.bossMode ? 'ボス出現！' : 'STAGE ' + (game.stageIndex + 1);
-      ctx.strokeText(txt, W / 2, 260); ctx.fillStyle = '#ffd23a'; ctx.fillText(txt, W / 2, 260);
-      ctx.globalAlpha = 1;
+      var bt = bannerT, pop = bt > 1.3 ? 1 + (bt - 1.3) * 1.2 : 1;
+      ctx.save(); ctx.globalAlpha = Math.min(1, bt * 1.5);
+      ctx.translate(W / 2, 250); ctx.scale(pop, pop);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var bs = bannerText.length > 9 ? 26 : 34;
+      ctx.font = 'bold ' + bs + 'px sans-serif'; ctx.lineWidth = 7; ctx.strokeStyle = '#3a1a00';
+      ctx.strokeText(bannerText, 0, 0); ctx.fillStyle = bannerColor; ctx.fillText(bannerText, 0, 0);
+      ctx.restore();
+    }
+    // コンボとフィーバー（右上）
+    var cx = W - 62, cyy = 92;
+    if (game.fever > 0) {
+      ctx.fillStyle = 'rgba(255,170,0,' + (0.18 + 0.1 * Math.sin(clock * 10)) + ')';
+      ctx.fillRect(0, 0, 8, H); ctx.fillRect(W - 8, 0, 8, H);
+      ctx.textAlign = 'center'; ctx.font = 'bold 16px sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = '#5a2a00';
+      ctx.strokeText('FEVER ×2', cx, cyy - 18); ctx.fillStyle = '#ffb030'; ctx.fillText('FEVER ×2', cx, cyy - 18);
+      var fk = game.fever / R.feverTimeFor(meta);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)'; roundRect(cx - 40, cyy - 6, 80, 7, 3); ctx.fill();
+      ctx.fillStyle = '#ffb030'; roundRect(cx - 40, cyy - 6, 80 * fk, 7, 3); ctx.fill();
+    } else {
+      // 次のフィーバーまで
+      var nk = (game.combo % R.FEVER_AT) / R.FEVER_AT;
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; roundRect(cx - 40, cyy - 6, 80, 7, 3); ctx.fill();
+      ctx.fillStyle = '#ffd23a'; roundRect(cx - 40, cyy - 6, 80 * nk, 7, 3); ctx.fill();
+      ctx.textAlign = 'center'; ctx.font = 'bold 10px sans-serif'; ctx.fillStyle = '#fff';
+      ctx.fillText('フィーバーまで', cx, cyy - 14);
+    }
+    if (game.combo >= 3) {
+      var cs = 1 + Math.max(0, game.comboT - (R.COMBO_WINDOW - 0.15)) * 3;
+      ctx.save(); ctx.translate(cx, cyy + 26); ctx.scale(cs, cs);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold 26px sans-serif'; ctx.lineWidth = 5; ctx.strokeStyle = '#3a1a00';
+      ctx.strokeText(game.combo, 0, 0); ctx.fillStyle = game.combo >= 20 ? '#ff7a3a' : '#ffe14a'; ctx.fillText(game.combo, 0, 0);
+      ctx.font = 'bold 11px sans-serif'; ctx.lineWidth = 3; ctx.strokeText('COMBO', 0, 18); ctx.fillStyle = '#fff'; ctx.fillText('COMBO', 0, 18);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)'; roundRect(cx - 24, cyy + 50, 48 * Math.max(0, game.comboT / R.COMBO_WINDOW), 3, 1.5); ctx.fill();
     }
   }
 
@@ -493,23 +621,7 @@
     drawTile(tiles.meadow, scrollVis * 0.45);
     drawTile(tiles.road, scrollVis);
     var st = game.stage, i, y;
-    // ゲート
-    for (i = 0; i < st.gates.length; i++) {
-      var g = st.gates[i];
-      y = SY - (g.at - game.dist);
-      if (y < -40 || y > H + 40) continue;
-      if (!g.used) { drawGatePanel(g.left, R.ROAD_L, W / 2, y, 1, false); drawGatePanel(g.right, W / 2, R.ROAD_R, y, 1, false); }
-      else {
-        var a = Math.max(0, 1 - (game.dist - g.at) / 120);
-        if (a > 0) drawGatePanel(g[g.chosen], g.chosen === 'left' ? R.ROAD_L : W / 2, g.chosen === 'left' ? W / 2 : R.ROAD_R, y, a, true);
-      }
-    }
-    for (i = 0; i < st.items.length; i++) {
-      var it = st.items[i];
-      if (it.taken) continue;
-      y = SY - (it.at - game.dist);
-      if (y > -40 && y < H + 40) drawItem(it, y);
-    }
+    for (i = 0; i < st.branches.length; i++) drawBranch(st.branches[i]);
     // 敵（奥から手前へ）
     for (i = 0; i < st.enemies.length; i++) {
       var e = st.enemies[i];
@@ -519,6 +631,7 @@
       drawEnemy(e, y);
     }
     drawBullets();
+    if (game.fever > 0) drawFeverGlow();
     drawSwarm();
     drawFx();
     // 手前の光（速い層）
@@ -564,7 +677,7 @@
   // スクロール・拡大・引っ張り更新・ダブルタップ拡大を止める
   ['touchstart', 'touchmove'].forEach(function (t) {
     document.addEventListener(t, function (e) {
-      if (e.target.closest && e.target.closest('button')) return;
+      if (e.target.closest && (e.target.closest('button') || e.target.closest('.panel'))) return;
       e.preventDefault();
     }, { passive: false });
   });
@@ -585,10 +698,16 @@
   function helpHtml() {
     return '<div class="help">' +
       (isTouch ? '👆 <b>画面のどこでも左右にスライド</b>して群れを動かす<br>' : '🖱 <b>ドラッグ</b> か <b>← → / A D</b> キーで左右に移動<br>') +
-      '🌸 花ゲートで仲間を増やそう（＋ ×は良い、− ÷は悪い）<br>' +
-      '🔫 射撃は自動。武器アイテムで撃ち方が変わる<br>' +
-      '🐝 数が多いほど火力アップ！ 最後のボスを倒せばクリア' +
+      '🚪 道が3つに分かれる！ 入ったら抜けられない<br>' +
+      '　<b>数字の扉</b>＝確実 / <b>？扉</b>＝運だめし / <b>★？扉</b>＝大当たりか大ハズレ<br>' +
+      '💊 武器カプセルはどれか1つ必ず取る（中身はお楽しみ）<br>' +
+      '🔥 連続で倒すとコンボ → 25でフィーバー（火力・得点2倍）<br>' +
+      '🍯 遊ぶたびにハチミツ → 巣を強化して再挑戦' +
       (isTouch ? '' : '<br>⏸ P キーで一時停止') + '</div>';
+  }
+
+  function canBuyAny() {
+    return Object.keys(R.UPGRADES).some(function (k) { var c = R.upgradeCost(meta, k); return c != null && meta.honey >= c; });
   }
 
   function showTitle() {
@@ -596,21 +715,44 @@
     setOverlay('<div class="beeLogo">🐝🐝🐝</div><h1>ぶんぶん大行進</h1><p style="margin:0 0 4px;font-size:12px;color:#8a4b00">素の Opus5.5 作成バージョン</p>' +
       '<p>ミツバチの群れを育てて<br>スズメバチ軍団を押し切れ！</p>' + helpHtml() +
       '<p class="big">最高記録: ' + best + '</p>' +
-      '<button class="btn" data-act="start">スタート</button>');
+      '<button class="btn" data-act="start">スタート</button>' +
+      '<button class="btn sub" data-act="shop">🍯 巣の強化（' + meta.honey + '）' + (canBuyAny() ? ' <span class="badge">NEW</span>' : '') + '</button>');
+  }
+
+  function showShop() {
+    var prev = screen; screen = 'shop';
+    var rows = Object.keys(R.UPGRADES).map(function (k) {
+      var u = R.UPGRADES[k], lv = meta[k] || 0, c = R.upgradeCost(meta, k);
+      var dots = ''; for (var i = 0; i < u.max; i++) dots += i < lv ? '●' : '○';
+      var btn = c == null ? '<button class="buy" disabled>MAX</button>'
+        : '<button class="buy" data-act="buy:' + k + '"' + (meta.honey < c ? ' disabled' : '') + '>🍯' + c + '</button>';
+      return '<div class="upg"><div><b>' + u.name + '</b><br><small>' + u.desc + '</small><br><span class="dots">' + dots + '</span></div>' + btn + '</div>';
+    }).join('');
+    setOverlay('<h2>🍯 巣の強化</h2><p class="big">ハチミツ: ' + meta.honey + '</p>' + rows +
+      '<p style="font-size:12px">ハチミツは スコア÷40 ＋ クリアしたステージ×15 もらえる</p>' +
+      '<button class="btn sub" data-act="back">もどる</button>');
+    showShop.prev = prev === 'shop' ? showShop.prev : prev;
   }
 
   function act(a) {
-    if (a === 'start') { game = R.newGame(); beginPlay(); }
+    if (a === 'start') { game = R.newGame((Date.now() ^ (Math.random() * 1e9)) >>> 0, meta); beginPlay(); }
     else if (a === 'resume') { screen = 'play'; setOverlay(null); }
     else if (a === 'retry') { R.retryStage(game); beginPlay(); }
     else if (a === 'next') { R.nextStage(game); beginPlay(); }
     else if (a === 'title') { showTitle(); }
+    else if (a === 'shop') { showShop(); }
+    else if (a.indexOf('buy:') === 0) { if (R.buyUpgrade(meta, a.slice(4))) { R.saveMeta(storage, meta); A.play('buy'); } showShop(); }
+    else if (a === 'back') {
+      if (showShop.prev === 'title') showTitle();
+      else { screen = showShop.prev; setOverlay(lastEndHtml.replace(/<span class="badge">.*?<\/span>/, '')); }
+    }
   }
 
   function beginPlay() {
     screen = 'play'; setOverlay(null);
     particles = []; texts = []; rings = []; shake = 0; dragAcc = 0;
-    hintT = game.stageIndex === 0 ? 4 : 0; bannerT = 1.8; wasBoss = false;
+    hintT = game.stageIndex === 0 ? 5 : 0;
+    banner('STAGE ' + (game.stageIndex + 1), '#ffd23a', 1.8);
   }
 
   function togglePause() {
@@ -627,28 +769,49 @@
   });
   document.addEventListener('visibilitychange', function () { if (document.hidden && screen === 'play') togglePause(); });
 
+  function awardHoney(cleared) {
+    var h = R.honeyFor(Math.max(0, game.score - game.stageStart.score), cleared ? 1 : 0);
+    meta.honey += h; meta.totalHoney += h;
+    if (cleared) meta.bestStage = Math.max(meta.bestStage, game.stageIndex + 1);
+    R.saveMeta(storage, meta);
+    return h;
+  }
+
   function onPhaseEnd() {
     A.setLaser(false);
     best = R.saveBest(storage, game.score);
-    var sc = '<p class="big">スコア: ' + game.score + '</p><p>最高記録: ' + best + '</p>';
+    var cleared = game.phase !== 'gameover';
+    honeyGot = awardHoney(cleared);
+    var newBest = game.score >= best && game.score > 0;
+    var sc = '<p class="big">スコア: ' + game.score + (newBest ? ' <span class="badge">最高記録!</span>' : '') + '</p>' +
+      '<p>最高記録: ' + best + '　最大コンボ: ' + game.maxCombo + '</p>' +
+      '<p class="honey">🍯 ハチミツ +' + honeyGot + '（合計 ' + meta.honey + '）</p>';
+    var shopBtn = '<button class="btn sub" data-act="shop">🍯 巣の強化' + (canBuyAny() ? ' <span class="badge">強化できる!</span>' : '') + '</button>';
+    var html;
     if (game.phase === 'clear') {
       screen = 'clear';
-      setOverlay('<h2>🌼 ステージクリア！</h2><p>のこった仲間 <b>' + game.count + '</b> 匹<br>武器: ' + R.WEAPONS[game.weapon].name + '（次へ持ち越し）</p>' + sc +
-        '<button class="btn" data-act="next">次のステージへ</button>');
+      var st = R.stars(game.count), stars = '★★★'.slice(0, st) + '☆☆☆'.slice(0, 3 - st);
+      html = '<h2>🌼 ステージクリア！</h2><p class="stars">' + stars + '</p><p>のこった仲間 <b>' + game.count + '</b> 匹<br>武器: ' + R.WEAPONS[game.weapon].name + '（次へ持ち越し）</p>' + sc +
+        '<button class="btn" data-act="next">次のステージへ</button>' + shopBtn;
     } else if (game.phase === 'allclear') {
       screen = 'allclear';
-      setOverlay('<div class="beeLogo">👑🐝</div><h2>全ステージ制覇！</h2><p>スズメバチ城は陥落した！<br>のこった仲間 <b>' + game.count + '</b> 匹</p>' + sc +
-        '<button class="btn" data-act="title">タイトルへ</button>');
+      html = '<div class="beeLogo">👑🐝</div><h2>全ステージ制覇！</h2><p>スズメバチ城は陥落した！<br>のこった仲間 <b>' + game.count + '</b> 匹</p>' + sc +
+        '<p style="font-size:12px">？扉や★扉にもっと挑んで、ハイスコアを狙おう！</p>' +
+        '<button class="btn" data-act="title">タイトルへ</button>';
     } else {
       screen = 'gameover';
-      setOverlay('<h2>😵 ゲームオーバー</h2><p>群れがいなくなってしまった…<br>' +
-        'やり直すと <b>' + game.stageStart.count + '</b> 匹・' + R.WEAPONS[game.stageStart.weapon].name + 'から再開</p>' + sc +
-        '<button class="btn" data-act="retry">もう一度</button><button class="btn sub" data-act="title">タイトルへ</button>');
+      var pr = R.progress(game), pct = Math.round(pr * 100);
+      var near = game.bossMode ? 'ボスの残りHP <b>' + R.displayHp(game.stage.boss.hp) + '</b>…あと少し！' : 'ボスまで あと <b>' + (100 - pct) + '%</b>';
+      html = '<h2>😵 ゲームオーバー</h2><p>' + near + '</p><div class="bar"><i style="width:' + pct + '%"></i></div>' +
+        '<p style="font-size:12px">やり直すと ' + game.stageStart.count + ' 匹・' + R.WEAPONS[game.stageStart.weapon].name + 'から（扉の中身は毎回かわる）</p>' + sc +
+        '<button class="btn" data-act="retry">もう一度！</button>' + shopBtn + '<button class="btn sub" data-act="title">タイトルへ</button>';
     }
+    lastEndHtml = html;
+    setOverlay(html);
   }
 
   // ---------- ループ ----------
-  var last = performance.now(), endDelay = 0, wasBoss = false;
+  var last = performance.now(), endDelay = 0;
   function frame(now) {
     var dt = Math.min(R.MAX_DT, Math.max(0, (now - last) / 1000));
     last = now;
@@ -661,7 +824,12 @@
         dragAcc = 0;
         handleEvents(evs);
         scrollVis += game.dist - prevDist;
-        if (game.bossMode && !wasBoss) { wasBoss = true; bannerT = 1.8; }
+        // 分かれ道の中ではルーレットの音
+        var ab = R.activeBranch(game);
+        if (ab && ab.lane >= 0 && !ab.used) {
+          tickT -= dt;
+          if (tickT <= 0) { var k2 = (game.dist - (ab.at - R.WALL_LEN)) / R.WALL_LEN; tickT = 0.12 - k2 * 0.07; A.play('tick', k2); }
+        }
         A.setLaser(game.weapon === 'laser' && game.phase === 'play');
         if (game.phase !== 'play') endDelay = game.phase === 'gameover' ? 1.0 : 1.4;
       } else {
