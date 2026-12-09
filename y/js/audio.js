@@ -79,6 +79,13 @@
     combo: function (c) { tone(880 + Math.min(c, 100) * 8, 0.1, 'triangle', 0.1); },
     boss: function () { tone(110, 0.6, 'sawtooth', 0.15, 80); tone(116, 0.6, 'sawtooth', 0.12, 82, 0.3); },
     buy: function () { [784, 1047, 1319].forEach(function (f, i) { tone(f, 0.12, 'triangle', 0.12, null, i * 0.07); }); },
+    warn: function () { tone(880, 0.12, 'square', 0.1); tone(880, 0.12, 'square', 0.1, null, 0.2); tone(880, 0.12, 'square', 0.1, null, 0.4); },
+    rain: function () { noise(0.35, 0.3, 4000, 2); },
+    ouch: function () { tone(300, 0.2, 'sawtooth', 0.15, 90); },
+    dodge: function () { tone(1046, 0.08, 'sine', 0.12); tone(1568, 0.12, 'sine', 0.12, null, 0.07); },
+    bossShot: function () { tone(500, 0.15, 'sawtooth', 0.08, 200); },
+    summon: function () { tone(200, 0.3, 'square', 0.08, 400); },
+    rage: function () { tone(80, 0.8, 'sawtooth', 0.22, 40); noise(0.6, 0.3, 900); },
     clear: function () { [523, 659, 784, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.2, 'square', 0.1, null, i * 0.12); tone(f / 2, 0.2, 'triangle', 0.12, null, i * 0.12); }); }
   };
 

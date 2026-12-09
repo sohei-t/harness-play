@@ -22,6 +22,7 @@
   var BOSS_HOLD_Y = 150;
   var BOSS_SPEED = 16;
   var MAX_DT = 0.05;
+  var VISIBLE_TOP = 40;         // 敵の中心がこれより下（＝画面に見えている）でないと攻撃は当たらない
   var SUB_DT = 1 / 120;
   var MAX_COUNT = 999;
   var START_COUNT = 10;
@@ -39,6 +40,16 @@
   var FEVER_AT = 25;           // このコンボ数でフィーバー
   var FEVER_BASE = 6;          // フィーバー秒数（強化で延びる）
   var FEVER_MUL = 2;           // フィーバー中の火力・スコア倍率
+
+  // ボス戦
+  var BOSS_CD = [3.0, 2.4, 1.8];        // 攻撃の間隔（段階ごと。HPが減るほど速く）
+  var BOSS_PATTERN = ['aimed', 'rain', 'aimed', 'summon', 'rain', 'aimed'];
+  var RAIN_WARN = 1.1;                  // 針の雨の予告時間
+  var RAIN_LOSS = 0.25;                 // 針の雨に当たると数の25%を失う
+  var SHOT_LOSS = 0.08;                 // 毒針1本で8%
+  var SHOT_SPEED = 230;
+  var RAIN_STUN = 1.4, SHOT_STUN = 0.5;  // 当たると群れが散らばって、しばらく撃てない
+  var PICKUP_BONUS = 0.2;               // 激怒のたびに落ちる「応援ハチの壺」: 数の20%+10
 
   var WEAPONS = {
     normal:  { id: 'normal',  name: 'ノーマル',   interval: 0.8, coef: 1.0 },
@@ -135,8 +146,8 @@
   // 扉: 'm' = ？扉, 'g' = ★金扉, [op, v] = 中身の見える安全扉
   var STAGE_DEFS = [
     {
-      name: 'ひだまり街道', travel: 8100, small: 10, big: 30,
-      hp: { grunt: 3, elite: 30, giant: 150, boss: 800 },
+      name: 'ひだまり街道', bossName: '番兵スズメバチ', travel: 8100, small: 10, big: 30,
+      hp: { grunt: 3, elite: 30, giant: 150, boss: 650 },
       branches: [
         [700,  [['+', 5], 'm', 'g']],
         [1900, ['m', ['+', 5], 'm']],
@@ -150,8 +161,8 @@
       specials: [[2200, 'elite'], [2500, 'elite'], [3300, 'giant'], [3700, 'elite'], [5600, 'elite']]
     },
     {
-      name: 'れんげ峠', travel: 8300, small: 30, big: 80,
-      hp: { grunt: 6, elite: 60, giant: 300, boss: 3000 },
+      name: 'れんげ峠', bossName: '鉄甲スズメバチ', travel: 8300, small: 30, big: 80,
+      hp: { grunt: 6, elite: 60, giant: 300, boss: 2300 },
       branches: [
         [700,  ['m', ['+', 10], 'g']],
         [1900, ['g', 'm', ['+', 15]]],
@@ -165,8 +176,8 @@
       specials: [[2150, 'elite'], [2500, 'elite'], [3250, 'giant'], [3700, 'elite'], [5450, 'giant'], [5800, 'elite']]
     },
     {
-      name: 'スズメバチ城', travel: 8500, small: 60, big: 150,
-      hp: { grunt: 8, elite: 80, giant: 400, boss: 4800 },
+      name: 'スズメバチ城', bossName: '女王スズメバチ', travel: 8500, small: 60, big: 150,
+      hp: { grunt: 8, elite: 80, giant: 400, boss: 3900 },
       branches: [
         [700,  ['g', ['+', 20], 'm']],
         [1900, ['m', 'g', ['+', 30]]],
@@ -224,7 +235,7 @@
         doors: [{ kind: 'capsule' }, { kind: 'capsule' }, { kind: 'capsule' }] });
     });
     branches.sort(function (a, b) { return a.at - b.at; });
-    return { index: index, name: def.name, travel: def.travel, small: def.small, big: def.big,
+    return { index: index, name: def.name, bossName: def.bossName, travel: def.travel, small: def.small, big: def.big,
       bossAt: bossAt, boss: boss, enemies: enemies, branches: branches };
   }
 
@@ -269,6 +280,8 @@
     s.phase = 'play'; s.bossMode = false; s.events = [];
     s.combo = 0; s.comboT = 0; s.maxCombo = s.maxCombo || 0; s.fever = 0;
     s.lockLane = -1;
+    s.stun = 0;
+    s.bf = { t: 0, cd: 1.5, idx: 0, phase: 1, warn: null, shots: [], pickups: [] };
     if (!s.rng) s.rng = makeRng(s.seed || 1);
     return s;
   }
@@ -279,6 +292,7 @@
   }
   function progress(s) { return Math.max(0, Math.min(1, s.dist / (s.stage.bossAt - (SWARM_Y - BOSS_HOLD_Y)))); }
 
+  function isVisible(ey) { return ey >= VISIBLE_TOP; }
   function enemyScreenY(s, e) { return SWARM_Y - (e.at - s.dist); }
 
   /** いま壁の間（分かれ道の中）にいるか。いれば何番目の道か */
@@ -337,6 +351,7 @@
       if (e.type === 'boss') { if (s.bossMode) e.at -= BOSS_SPEED * dt; }
       else e.at -= ENEMY_WALK * dt;
     }
+    if (s.bossMode && boss && boss.alive) updateBossFight(s, dt, boss);
     // 分かれ道: 壁に入ったら道が決まり、抜けるまで出られない
     var ab = activeBranch(s);
     if (ab) {
@@ -412,6 +427,96 @@
     }
   }
 
+  function lose(s, ratio) {
+    // ボスの飛び道具では 0 にならない（0 になるのは接触だけ）
+    var n = Math.max(1, Math.ceil(s.count * ratio));
+    var before = s.count;
+    s.count = Math.max(1, s.count - n);
+    return before - s.count;
+  }
+
+  function bossPhase(boss) { var r = boss.hp / boss.maxHp; return r > 2 / 3 ? 1 : r > 1 / 3 ? 2 : 3; }
+
+  function updateBossFight(s, dt, boss) {
+    var bf = s.bf, by = enemyScreenY(s, boss);
+    bf.t += dt;
+    // 左右にゆれる（狙いを合わせる必要がある）
+    boss.x = 180 + Math.sin(bf.t * (0.55 + bf.phase * 0.2)) * (50 + bf.phase * 15);
+    var ph = bossPhase(boss);
+    if (ph > bf.phase) {
+      bf.phase = ph;
+      var lane = Math.floor(s.rng() * 3);
+      bf.pickups.push({ x: (LANES[lane][0] + LANES[lane][1]) / 2, y: by + 40, vy: 110 });
+      s.events.push({ type: 'bossRage', phase: ph });
+    }
+    // 予告 → 針の雨
+    if (bf.warn) {
+      bf.warn.t -= dt;
+      if (bf.warn.t <= 0) {
+        var L = LANES[bf.warn.lane], sr = swarmRadius(s.count);
+        var hit = s.x + sr * 0.3 > L[0] && s.x - sr * 0.3 < L[1];
+        if (hit) { s.stun = Math.max(s.stun || 0, RAIN_STUN); s.events.push({ type: 'rainHit', lane: bf.warn.lane, lost: lose(s, RAIN_LOSS) }); }
+        else s.events.push({ type: 'dodge', lane: bf.warn.lane });
+        s.events.push({ type: 'rain', lane: bf.warn.lane });
+        bf.warn = null;
+      }
+    }
+    // 攻撃の選択
+    bf.cd -= dt;
+    if (bf.cd <= 0 && !bf.warn) {
+      bf.cd = BOSS_CD[bf.phase - 1];
+      var kind = BOSS_PATTERN[bf.idx++ % BOSS_PATTERN.length];
+      if (kind === 'rain') {
+        // 群れのいる道を狙うことが多いが、たまに外す
+        var target = s.rng() < 0.7 ? laneOf(s.x) : Math.floor(s.rng() * 3);
+        bf.warn = { lane: target, t: RAIN_WARN - (bf.phase - 1) * 0.15, max: RAIN_WARN - (bf.phase - 1) * 0.15 };
+        s.events.push({ type: 'warn', lane: target });
+      } else if (kind === 'aimed') {
+        var n = bf.phase >= 3 ? 5 : 3;
+        for (var k = 0; k < n; k++) {
+          var tx = s.x + (k - (n - 1) / 2) * 42;
+          var tTo = (SWARM_Y - by) / SHOT_SPEED;
+          bf.shots.push({ x: boss.x, y: by + 30, vx: (tx - boss.x) / tTo, vy: SHOT_SPEED });
+        }
+        s.events.push({ type: 'bossShot', n: n });
+      } else {
+        for (var m = 0; m < 3 + bf.phase; m++) {
+          var gx = Math.max(ROAD_L + 20, Math.min(ROAD_R - 20, boss.x + (m - (2 + bf.phase) / 2) * 40));
+          var g = makeEnemy('grunt', STAGE_DEFS[s.stageIndex].hp.grunt * 2, gx, boss.at - 70 - (m % 2) * 30);
+          s.stage.enemies.push(g);
+        }
+        s.events.push({ type: 'summon' });
+      }
+    }
+    // 毒針
+    var sr2 = swarmRadius(s.count), keep = [];
+    for (var i = 0; i < bf.shots.length; i++) {
+      var sh = bf.shots[i];
+      sh.x += sh.vx * dt; sh.y += sh.vy * dt;
+      if (Math.abs(sh.y - SWARM_Y) < 12 && Math.abs(sh.x - s.x) < sr2 * 0.7 + 6) {
+        s.stun = Math.max(s.stun || 0, SHOT_STUN);
+        s.events.push({ type: 'shotHit', x: sh.x, lost: lose(s, SHOT_LOSS) });
+        continue;
+      }
+      if (sh.y < VIEW_H + 20) keep.push(sh);
+    }
+    bf.shots = keep;
+    // 応援ハチの壺
+    keep = [];
+    for (i = 0; i < bf.pickups.length; i++) {
+      var p = bf.pickups[i];
+      p.y += p.vy * dt;
+      if (Math.abs(p.y - SWARM_Y) < 22 && Math.abs(p.x - s.x) < sr2 + 18) {
+        var before = s.count;
+        s.count = clampCount(s.count + Math.ceil(s.count * PICKUP_BONUS) + 10);
+        s.events.push({ type: 'pickup', x: p.x, gain: s.count - before });
+        continue;
+      }
+      if (p.y < VIEW_H + 30) keep.push(p);
+    }
+    bf.pickups = keep;
+  }
+
   function killEnemy(s, e, ey) {
     if (!e.alive) return;
     e.alive = false;
@@ -447,6 +552,7 @@
   function feverMul(s) { return s.fever > 0 ? FEVER_MUL : 1; }
 
   function fire(s, dt) {
+    if (s.stun > 0) { s.stun -= dt; s.laserOn = false; return; }
     var w = WEAPONS[s.weapon];
     var fm = feverMul(s);
     if (s.weapon === 'laser') {
@@ -458,7 +564,7 @@
         var e = es[i];
         if (!e.alive) continue;
         var ey = enemyScreenY(s, e);
-        if (ey < -e.r || ey > SWARM_Y) continue;
+        if (!isVisible(ey) || ey > SWARM_Y) continue;
         if (Math.abs(e.x - s.x) < e.r + hw) damage(s, e, dps * dt, ey);
       }
       return;
@@ -488,7 +594,7 @@
         var e = es[i];
         if (!e.alive) continue;
         var ey = enemyScreenY(s, e);
-        if (ey < -e.r) continue;
+        if (!isVisible(ey)) continue;
         if (Math.abs(e.x - bl.x) < e.r + 4 && bl.y <= ey + e.r && y0 >= ey - e.r) {
           if (ey > best) { best = ey; hit = e; hitY = ey; }
         }
@@ -510,6 +616,7 @@
       var e = es[i];
       if (e === center || !e.alive) continue;
       var ey = enemyScreenY(s, e);
+      if (!isVisible(ey)) continue;
       var dx = e.x - center.x, dy = ey - cy;
       if (Math.sqrt(dx * dx + dy * dy) <= BLAST_RADIUS + e.r) damage(s, e, dmg * BLAST_RATIO, ey);
     }
@@ -542,12 +649,12 @@
   }
 
   return {
-    VIEW_W: VIEW_W, VIEW_H: VIEW_H, ROAD_L: ROAD_L, ROAD_R: ROAD_R, SWARM_Y: SWARM_Y, LANES: LANES, WALL_LEN: WALL_LEN,
+    VIEW_W: VIEW_W, VISIBLE_TOP: VISIBLE_TOP, isVisible: isVisible, VIEW_H: VIEW_H, ROAD_L: ROAD_L, ROAD_R: ROAD_R, SWARM_Y: SWARM_Y, LANES: LANES, WALL_LEN: WALL_LEN,
     SCROLL_SPEED: SCROLL_SPEED, ENEMY_WALK: ENEMY_WALK, BOSS_HOLD_Y: BOSS_HOLD_Y, BOSS_SPEED: BOSS_SPEED,
     MAX_DT: MAX_DT, MAX_COUNT: MAX_COUNT, START_COUNT: START_COUNT, BLAST_RADIUS: BLAST_RADIUS,
     WEAPONS: WEAPONS, GACHA_WEAPONS: GACHA_WEAPONS, SAME_WEAPON_BONUS: SAME_WEAPON_BONUS,
     ENEMY_TYPES: ENEMY_TYPES, STAGE_DEFS: STAGE_DEFS, GRUNT_SPACING: GRUNT_SPACING, UPGRADES: UPGRADES,
-    COMBO_WINDOW: COMBO_WINDOW, FEVER_AT: FEVER_AT, FEVER_MUL: FEVER_MUL,
+    COMBO_WINDOW: COMBO_WINDOW, RAIN_LOSS: RAIN_LOSS, RAIN_STUN: RAIN_STUN, SHOT_LOSS: SHOT_LOSS, BOSS_CD: BOSS_CD, bossPhase: bossPhase, FEVER_AT: FEVER_AT, FEVER_MUL: FEVER_MUL,
     makeRng: makeRng, meetDist: meetDist, clampCount: clampCount, applyGate: applyGate, gateLabel: gateLabel, isGoodGate: isGoodGate,
     totalDps: totalDps, laneCount: laneCount, shotDamage: shotDamage, displayHp: displayHp, resolveContact: resolveContact,
     swarmRadius: swarmRadius, laserHalfWidth: laserHalfWidth, laneOf: laneOf, doorPool: doorPool, rollPool: rollPool,

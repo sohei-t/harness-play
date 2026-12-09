@@ -266,7 +266,29 @@
         case 'fever':
           A.play('fever'); banner('FEVER!! 火力×2', '#ffb030', 1.8); shake = Math.max(shake, 8);
           burst(game.x, SY - 20, 40, ['#ffe14a', '#ff9a2a', '#fff'], 260, 3.5); break;
-        case 'boss': banner('ボス出現！', '#ff6a6a', 1.8); A.play('boss'); break;
+        case 'boss': banner(game.stage.bossName + ' 出現！', '#ff6a6a', 2); A.play('boss'); break;
+        case 'warn': A.play('warn'); break;
+        case 'rain':
+          shake = Math.max(shake, 6);
+          var RL = R.LANES[e.lane];
+          for (var q = 0; q < 26; q++) addParticle({ x: RL[0] + Math.random() * (RL[1] - RL[0]), y: SY - 80 + Math.random() * 120, vx: 0, vy: 300, life: 0.25, size: 3, color: '#2a0a0a', rot: 1.57, vr: 0 });
+          A.play('rain'); break;
+        case 'rainHit':
+          shake = 12; A.play('ouch');
+          addText(game.x, SY - 30, '-' + e.lost, '#ff5a5a', 30); addText(game.x, SY - 70, 'ひるんだ！', '#ffb0b0', 18);
+          burst(game.x, SY, 24, ['#ffc81e', '#3a2208', '#ff5a5a'], 240, 3); break;
+        case 'dodge': A.play('dodge'); addText(game.x, SY - 50, '回避！', '#8dffb0', 22); break;
+        case 'bossShot': A.play('bossShot'); break;
+        case 'shotHit': A.play('ouch'); shake = Math.max(shake, 5); addText(e.x, SY - 30, '-' + e.lost, '#ff5a5a', 20); burst(e.x, SY, 8, ['#ffc81e', '#5a1010'], 160, 3); break;
+        case 'summon': A.play('summon'); addText(game.stage.boss.x, R.enemyScreenY(game, game.stage.boss) + 70, '手下を呼んだ！', '#ffd0a0', 14); break;
+        case 'bossRage':
+          shake = 16; A.play('rage');
+          banner(e.phase === 2 ? 'ボス激怒！' : '最終形態！', '#ff5a3a', 1.8);
+          addText(W / 2, 290, '攻撃が速くなった！', '#ffb0a0', 16);
+          addText(W / 2, 330, '🍯 応援ハチの壺を拾え！', '#ffe14a', 16); break;
+        case 'pickup':
+          A.play('weapon'); addText(game.x, SY - 50, '応援 +' + e.gain, '#8dffb0', 28);
+          burst(game.x, SY - 10, 30, ['#ffe14a', '#fff', '#ffb000'], 220, 3.5); break;
         case 'contact':
           A.play('contact');
           if (e.removed > 0) addText(game.x + (Math.random() - 0.5) * 30, SY - 20, '-' + e.removed, '#ff5a5a', 16);
@@ -413,7 +435,8 @@
     var bob = Math.sin(clock * 5 + e.id) * 2;
     // 地面の影
     ctx.fillStyle = 'rgba(30,20,0,0.28)'; ctx.beginPath(); ctx.ellipse(e.x + L.s * 0.3, y + L.s * 1.1, L.s * 0.8, L.s * 0.28, 0, 0, 7); ctx.fill();
-    blit(e.hitT > 0 ? sp.w[f] : sp.n[f], e.x, y + bob);
+    blit(sp.n[f], e.x, y + bob);
+    if (e.hitT > 0) { ctx.globalAlpha = e.type === 'boss' ? 0.4 : 0.7; blit(sp.w[f], e.x, y + bob); ctx.globalAlpha = 1; }
     // HP
     var hp = R.displayHp(e.hp);
     var fs = e.type === 'grunt' ? 12 : e.type === 'boss' ? 20 : 15;
@@ -436,6 +459,45 @@
     out.key = key; formation = out; return out;
   }
 
+  function drawBossFight() {
+    var bf = game.bf;
+    if (!game.bossMode || !bf) return;
+    if (bf.warn) {
+      var L = R.LANES[bf.warn.lane], k = 1 - bf.warn.t / bf.warn.max;
+      var a = 0.18 + 0.22 * Math.abs(Math.sin(clock * (10 + k * 20)));
+      ctx.fillStyle = 'rgba(255,40,40,' + a + ')'; ctx.fillRect(L[0], 0, L[1] - L[0], H);
+      ctx.strokeStyle = 'rgba(255,80,80,0.9)'; ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+      ctx.strokeRect(L[0] + 2, 2, L[1] - L[0] - 4, H - 4); ctx.setLineDash([]);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 30px sans-serif';
+      ctx.lineWidth = 5; ctx.strokeStyle = '#4a0000'; var cx2 = (L[0] + L[1]) / 2;
+      ctx.strokeText('！', cx2, SY - 120); ctx.fillStyle = '#ffe14a'; ctx.fillText('！', cx2, SY - 120);
+      ctx.font = 'bold 12px sans-serif'; ctx.lineWidth = 3; ctx.strokeText('針の雨', cx2, SY - 92); ctx.fillStyle = '#fff'; ctx.fillText('針の雨', cx2, SY - 92);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(L[0] + 10, SY - 80, L[1] - L[0] - 20, 5);
+      ctx.fillStyle = '#ff5a3a'; ctx.fillRect(L[0] + 10, SY - 80, (L[1] - L[0] - 20) * k, 5);
+    }
+    // 毒針
+    for (var i = 0; i < bf.shots.length; i++) {
+      var sh = bf.shots[i], ang = Math.atan2(sh.vy, sh.vx);
+      ctx.save(); ctx.translate(sh.x, sh.y); ctx.rotate(ang - Math.PI / 2);
+      var g = ctx.createRadialGradient(0, 0, 1, 0, 0, 14); g.addColorStop(0, 'rgba(255,60,120,0.6)'); g.addColorStop(1, 'rgba(255,60,120,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 14, 0, 7); ctx.fill();
+      ctx.fillStyle = '#3a0a1a'; ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(-4, -8); ctx.lineTo(4, -8); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ff6ab0'; ctx.fillRect(-1, -6, 2, 8);
+      ctx.restore();
+    }
+    // 応援ハチの壺
+    for (i = 0; i < bf.pickups.length; i++) {
+      var p = bf.pickups[i], bob = Math.sin(clock * 8) * 3;
+      var pg = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34); pg.addColorStop(0, 'rgba(255,230,80,0.8)'); pg.addColorStop(1, 'rgba(255,200,0,0)');
+      ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(p.x, p.y, 34, 0, 7); ctx.fill();
+      ctx.fillStyle = '#c87a10'; ctx.beginPath(); ctx.ellipse(p.x, p.y + bob, 14, 15, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ffd23a'; ctx.beginPath(); ctx.ellipse(p.x - 4, p.y - 4 + bob, 5, 6, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#7a4a10'; ctx.fillRect(p.x - 10, p.y - 15 + bob, 20, 5);
+      ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#3a1a00';
+      ctx.strokeText('応援', p.x, p.y + 27 + bob); ctx.fillStyle = '#fff'; ctx.fillText('応援', p.x, p.y + 27 + bob);
+    }
+  }
+
   function drawFeverGlow() {
     var rad = R.swarmRadius(game.count) + 30;
     var g = ctx.createRadialGradient(game.x, SY, 4, game.x, SY, rad);
@@ -453,7 +515,8 @@
     ctx.beginPath(); ctx.ellipse(game.x + 6, SY + rad * 0.75 + 12, rad + 8, rad * 0.35 + 5, 0, 0, 7); ctx.fill();
     for (var i = 0; i < n; i++) {
       var o = offs[i];
-      var jx = Math.sin(clock * 3 + i * 1.7) * 2, jy = Math.cos(clock * 2.6 + i * 2.3) * 2;
+      var amp = game.stun > 0 ? 7 : 2;
+      var jx = Math.sin(clock * (game.stun > 0 ? 14 : 3) + i * 1.7) * amp, jy = Math.cos(clock * 2.6 + i * 2.3) * amp;
       var bx = game.x + o[0] + jx, by = SY + o[1] + jy;
       ctx.fillStyle = 'rgba(40,25,0,0.25)'; ctx.beginPath(); ctx.ellipse(bx + 4, by + 10, 5, 2, 0, 0, 7); ctx.fill();
       blit(sprites.bee[Math.floor(clock * 30 + i) % FRAMES], bx, by);
@@ -478,7 +541,7 @@
         ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(b.x, b.y, 8, 0, 7); ctx.fill();
       }
     }
-    if (game.weapon === 'laser' && game.phase === 'play') {
+    if (game.laserOn && game.phase === 'play') {
       var hw = R.laserHalfWidth(game.count), fl = 1 + Math.sin(clock * 50) * 0.15;
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       var lg = ctx.createLinearGradient(game.x - hw * 2.5, 0, game.x + hw * 2.5, 0);
@@ -535,14 +598,16 @@
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; roundRect(12, 52, 200, 6, 3); ctx.fill();
     ctx.fillStyle = '#ffcc33'; roundRect(12, 52, 200 * prog, 6, 3); ctx.fill();
     ctx.font = '11px sans-serif'; ctx.fillStyle = '#ffe9a8'; ctx.fillText('👑', 205, 47);
-    // ボスの HP バー
+    // ボスの HP バー（名前・形態の区切りつき）
     var boss = st.boss;
     if (game.bossMode && boss.alive) {
-      var k = Math.max(0, boss.hp / boss.maxHp);
-      ctx.fillStyle = 'rgba(0,0,0,0.5)'; roundRect(40, 72, W - 80, 12, 6); ctx.fill();
-      var bg = ctx.createLinearGradient(40, 0, W - 40, 0); bg.addColorStop(0, '#ff3a3a'); bg.addColorStop(1, '#ffb03a');
-      ctx.fillStyle = bg; roundRect(40, 72, (W - 80) * k, 12, 6); ctx.fill();
-      ctx.textAlign = 'center'; ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText('ステージボス', W / 2, 86);
+      var k = Math.max(0, boss.hp / boss.maxHp), bx0 = 12, bw = 226;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(bx0, 68, bw, 13, 6); ctx.fill();
+      var bg = ctx.createLinearGradient(bx0, 0, bx0 + bw, 0); bg.addColorStop(0, '#ff3a3a'); bg.addColorStop(1, '#ffb03a');
+      ctx.fillStyle = bg; roundRect(bx0, 68, Math.max(0, bw * k), 13, 6); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(bx0 + bw / 3, 68, 2, 13); ctx.fillRect(bx0 + bw * 2 / 3, 68, 2, 13);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#fff';
+      ctx.fillText('👑 ' + st.bossName + '　' + ['', '', '激怒', '最終形態'][game.bf.phase], bx0, 84);
     }
     // 数（群れの下）
     var rad = R.swarmRadius(game.count);
@@ -554,6 +619,10 @@
     ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = '#ffd23a'; ctx.font = '14px sans-serif'; ctx.fillText('🐝', game.x - tw / 2 + 14, cy + 1);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif'; ctx.fillText(label, game.x + 8, cy + 1);
+    if (game.stun > 0) {
+      ctx.textAlign = 'center'; ctx.font = 'bold 13px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#3a0000';
+      ctx.strokeText('ひるみ中…撃てない', game.x, SY - rad - 18); ctx.fillStyle = '#ffb0b0'; ctx.fillText('ひるみ中…撃てない', game.x, SY - rad - 18);
+    }
     // 武器（左下）
     var w = R.WEAPONS[game.weapon];
     ctx.fillStyle = 'rgba(40,24,4,0.75)'; roundRect(10, H - 46, 170, 34, 12); ctx.fill();
@@ -630,6 +699,7 @@
       if (y < -e.r * 3 || y > H + e.r * 2) continue;
       drawEnemy(e, y);
     }
+    drawBossFight();
     drawBullets();
     if (game.fever > 0) drawFeverGlow();
     drawSwarm();
@@ -735,7 +805,12 @@
   }
 
   function act(a) {
-    if (a === 'start') { game = R.newGame((Date.now() ^ (Math.random() * 1e9)) >>> 0, meta); beginPlay(); }
+    if (a === 'start') {
+      game = R.newGame((Date.now() ^ (Math.random() * 1e9)) >>> 0, meta);
+      // 確認用: URL の末尾に #boss でボス直前から始まる
+      if (location.hash.indexOf('#boss') === 0) { var bi = (+location.hash.slice(5) || 1) - 1; R.startStage(game, bi, 150, 'machine', 0); game.dist = game.stage.bossAt - 900; }
+      beginPlay();
+    }
     else if (a === 'resume') { screen = 'play'; setOverlay(null); }
     else if (a === 'retry') { R.retryStage(game); beginPlay(); }
     else if (a === 'next') { R.nextStage(game); beginPlay(); }
@@ -830,7 +905,7 @@
           tickT -= dt;
           if (tickT <= 0) { var k2 = (game.dist - (ab.at - R.WALL_LEN)) / R.WALL_LEN; tickT = 0.12 - k2 * 0.07; A.play('tick', k2); }
         }
-        A.setLaser(game.weapon === 'laser' && game.phase === 'play');
+        A.setLaser(game.laserOn && game.phase === 'play');
         if (game.phase !== 'play') endDelay = game.phase === 'gameover' ? 1.0 : 1.4;
       } else {
         endDelay -= dt;
