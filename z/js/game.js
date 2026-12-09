@@ -8,7 +8,9 @@
   let storage = null;
   try { storage = window.localStorage; } catch (e) { storage = null; }
 
-  let state = 'title'; // title | play | paused | clear | allclear | over
+  let state = 'title'; // title | shop | play | paused | clear | allclear | over
+  let meta = BZ.loadMeta(storage);
+  const newSeed = () => (Math.random() * 0x7fffffff) | 0; // ガチャの種は毎回変える
   let run = null, world = null;
   let targetX = BZ.MID;
   const keys = { left: false, right: false };
@@ -29,13 +31,39 @@
   resize();
 
   // ---- 画面遷移 ----
-  const screens = { title: $('scrTitle'), paused: $('scrPause'), clear: $('scrClear'), allclear: $('scrAll'), over: $('scrOver') };
+  const screens = { title: $('scrTitle'), shop: $('scrShop'), paused: $('scrPause'), clear: $('scrClear'), allclear: $('scrAll'), over: $('scrOver') };
   function show(name) {
     state = name;
     for (const k in screens) screens[k].hidden = k !== name;
     $('hud').hidden = !(name === 'play' || name === 'paused');
     if (name !== 'play') SFX.setLaser(false);
-    if (name === 'title') $('bestScore').textContent = BZ.loadBest(storage);
+    if (name === 'title') { $('bestScore').textContent = BZ.loadBest(storage); $('honeyTitle').textContent = meta.honey; }
+    if (name === 'shop') renderShop();
+  }
+
+  // ---- はちみつショップ（遊ぶほど強くなる） ----
+  function renderShop() {
+    $('honeyShop').textContent = meta.honey;
+    const box = $('shopList');
+    box.textContent = '';
+    for (const key of Object.keys(BZ.UPGRADES)) {
+      const U = BZ.UPGRADES[key], lv = meta[key], maxed = lv >= U.max, cost = maxed ? 0 : U.cost(lv);
+      const row = document.createElement('div'); row.className = 'shoprow';
+      const info = document.createElement('div');
+      info.innerHTML = `<b></b><small></small>`;
+      info.firstChild.textContent = U.name;
+      info.lastChild.textContent = `Lv ${lv} / ${U.max}`;
+      const btn = document.createElement('button');
+      btn.className = 'buy';
+      btn.textContent = maxed ? 'MAX' : `🍯 ${cost}`;
+      btn.disabled = maxed || meta.honey < cost;
+      btn.addEventListener('click', e => {
+        e.stopPropagation(); SFX.unlock();
+        const m = BZ.buyUpgrade(meta, key);
+        if (m) { meta = m; BZ.saveMeta(storage, meta); SFX.buy(); renderShop(); }
+      });
+      row.append(info, btn); box.append(row);
+    }
   }
 
   function startStage(r) {
@@ -48,17 +76,26 @@
   }
 
   function finish(kind) {
+    const prevBest = BZ.loadBest(storage);
     BZ.saveBest(storage, world.score);
     const best = BZ.loadBest(storage);
+    const rec = world.score > prevBest ? '\n★ 最高記録 更新！' : '';
+    // はちみつ: この挑戦で稼いだスコアに応じてもらえる（クリアはボーナス 1.5 倍）
+    const gained = Math.max(0, world.score - run.startScore);
+    const honey = Math.round(BZ.honeyFor(gained) * (kind === 'clear' ? 1.5 : 1)) + (kind === 'clear' ? 10 : 0);
+    meta = { ...meta, honey: meta.honey + honey };
+    BZ.saveMeta(storage, meta);
+    const honeyLine = `\n🍯 はちみつ +${honey}（ショップで強化できる）`;
+    const comboLine = `\n最大コンボ ${world.maxCombo}`;
     if (kind === 'over') {
-      $('overInfo').textContent = `ステージ ${world.stageIndex + 1}　スコア ${world.score}\n最高記録 ${best}\n「もう一度」でステージ開始時の ${run.startCount} 匹・${BZ.WEAPONS[run.startWeapon].name}から`;
+      $('overInfo').textContent = `ステージ ${world.stageIndex + 1}　スコア ${world.score}\n最高記録 ${best}${rec}${comboLine}${honeyLine}\n「もう一度」でステージ開始時の ${run.startCount} 匹・${BZ.WEAPONS[run.startWeapon].name}から（？ゲートの中身は変わる）`;
       setTimeout(() => show('over'), 900);
     } else if (world.stageIndex >= BZ.STAGES.length - 1) {
-      $('allInfo').textContent = `残った仲間 ${world.count} 匹\nスコア ${world.score}\n最高記録 ${best}`;
+      $('allInfo').textContent = `残った仲間 ${world.count} 匹\nスコア ${world.score}\n最高記録 ${best}${rec}${comboLine}${honeyLine}`;
       setTimeout(() => show('allclear'), 1200);
     } else {
       $('clearTitle').textContent = `ステージ ${world.stageIndex + 1} クリア！`;
-      $('clearInfo').textContent = `残った仲間 ${world.count} 匹（ボーナス +${BZ.clearBonus(world.count)}）\n武器 ${BZ.WEAPONS[world.weapon].name}\nスコア ${world.score}`;
+      $('clearInfo').textContent = `残った仲間 ${world.count} 匹（ボーナス +${BZ.clearBonus(world.count)}）\n武器 ${BZ.WEAPONS[world.weapon].name} Lv${world.levels[world.weapon]}\nスコア ${world.score}${comboLine}${honeyLine}`;
       setTimeout(() => show('clear'), 1200);
     }
     state = 'ending';
@@ -71,13 +108,19 @@
 
   // ---- ボタン ----
   const on = (id, fn) => $(id).addEventListener('click', e => { e.stopPropagation(); SFX.unlock(); e.currentTarget.blur(); fn(); });
-  on('btnStart', () => startStage(BZ.createRun()));
+  on('btnStart', () => startStage(BZ.createRun(meta, newSeed())));
+  let shopReturn = 'title';
+  on('btnShop', () => { shopReturn = 'title'; show('shop'); });
+  on('btnShopO', () => { shopReturn = 'over'; show('shop'); });
+  on('btnShopBack', () => show(shopReturn));
+  // やり直し: 数と武器は開始時に戻し、ショップで買った強さ・運は反映、？の中身は引き直し
+  const retryRun = () => ({ ...BZ.restartStage(run, newSeed()), power: BZ.createRun(meta).power, luck: meta.luck });
   on('btnPause', () => (state === 'play' ? pause() : resume()));
   on('btnResume', resume);
-  on('btnRetryP', () => startStage(BZ.restartStage(run)));
+  on('btnRetryP', () => startStage(retryRun()));
   on('btnTitleP', () => show('title'));
   on('btnNext', () => startStage(BZ.nextRun(world)));
-  on('btnRetry', () => startStage(BZ.restartStage(run)));
+  on('btnRetry', () => startStage(retryRun()));
   on('btnTitleO', () => show('title'));
   on('btnAgainAll', () => show('title'));
   on('btnMute', () => {
@@ -119,7 +162,7 @@
     if (k === 'ArrowLeft' || k === 'a' || k === 'A') keys.left = true;
     else if (k === 'ArrowRight' || k === 'd' || k === 'D') keys.right = true;
     else if (k === 'p' || k === 'P') { state === 'play' ? pause() : resume(); }
-    else if ((k === 'Enter' || k === ' ') && state === 'title') startStage(BZ.createRun());
+    else if ((k === 'Enter' || k === ' ') && state === 'title') startStage(BZ.createRun(meta, newSeed()));
     else return;
     e.preventDefault();
   });
@@ -146,6 +189,12 @@
       const ev = BZ.stepWorld(world, dt, { x: targetX });
       handleEvents(ev);
       SFX.setLaser(world.laserOn && world.status === 'play');
+      // ルーレットが近づくとカチカチ鳴る
+      for (const r of world.roulettes) {
+        if (r.used || r.y < BZ.SWARM_Y - 220) continue;
+        const idx = Math.floor(world.time / BZ.REEL_STEP);
+        if (idx !== r.tick) { r.tick = idx; SFX.reelTick(); }
+      }
     }
     if (state !== 'paused') Render.update(dt, world);
     Render.draw(ctx, state === 'title' ? null : world);
@@ -158,9 +207,17 @@
       if (e.type === 'shot') SFX.shot(e.weapon);
       else if (e.type === 'hit') SFX.hit(e.weapon);
       else if (e.type === 'kill') SFX.kill(e.kind);
-      else if (e.type === 'gate') SFX.gate(e.good);
+      else if (e.type === 'gate') { if (e.mystery) SFX.mystery(e.jackpot ? 'jackpot' : e.good ? 'good' : 'bad'); else SFX.gate(e.good); }
+      else if (e.type === 'roulette') SFX.roulette(e.up);
+      else if (e.type === 'fork') SFX.fork();
+      else if (e.type === 'fever') SFX.fever();
+      else if (e.type === 'warn') SFX.warn();
+      else if (e.type === 'slam') SFX.slam(e.hit);
+      else if (e.type === 'chance') SFX.chance();
+      else if (e.type === 'enrage' || e.type === 'berserk') SFX.enrage();
+      else if (e.type === 'bossAtk') SFX.volley();
       else if (e.type === 'item') SFX.item();
-      else if (e.type === 'contact') SFX.contact();
+      else if (e.type === 'contact') { if (e.sting) SFX.sting(); else SFX.contact(); }
       else if (e.type === 'boss') SFX.boss();
       else if (e.type === 'over') { SFX.over(); finish('over'); }
       else if (e.type === 'clear') { SFX.clear(); finish('clear'); }

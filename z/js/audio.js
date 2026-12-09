@@ -93,6 +93,25 @@
     item() { [523, 659, 784, 1046].forEach((f, i) => tone('triangle', f, 0, 0.12, 0.16, i * 0.06)); },
     contact() { if (!throttle('c', 0.08)) tone('square', 140, 70, 0.12, 0.12); },
     boss() { tone('sawtooth', 110, 90, 0.6, 0.2); tone('sawtooth', 116, 92, 0.6, 0.2, 0.3); },
+    reelTick() { if (!throttle('rt', 0.06)) tone('square', 1800, 0, 0.025, 0.05); },
+    roulette(up) {
+      [659, 784, 988, 1318].forEach((f, i) => tone('triangle', f, 0, 0.14, 0.16, i * 0.05));
+      if (up) [1318, 1568, 2093].forEach((f, i) => tone('square', f, 0, 0.12, 0.09, 0.25 + i * 0.07));
+    },
+    mystery(kind) { // jackpot / good / bad
+      if (kind === 'jackpot') [523, 659, 784, 1046, 1318, 1568, 2093].forEach((f, i) => tone('square', f, 0, 0.12, 0.1, i * 0.06));
+      else if (kind === 'good') { tone('triangle', 784, 0, 0.1, 0.16); tone('triangle', 1175, 0, 0.18, 0.16, 0.08); }
+      else { tone('sawtooth', 300, 120, 0.35, 0.12); }
+    },
+    fork() { tone('sine', 520, 700, 0.12, 0.1); },
+    fever() { for (let i = 0; i < 8; i++) tone('square', 600 + i * 120, 0, 0.08, 0.08, i * 0.04); },
+    warn() { for (let i = 0; i < 3; i++) tone('sawtooth', 880, 660, 0.12, 0.12, i * 0.16); },
+    slam(hit) { noise(0.6, 0.45, 700); tone('sine', hit ? 70 : 110, 35, 0.5, 0.35); },
+    chance() { [880, 1175, 1568].forEach((f, i) => tone('triangle', f, 0, 0.12, 0.15, i * 0.07)); },
+    enrage() { tone('sawtooth', 90, 60, 0.9, 0.22); tone('sawtooth', 95, 58, 0.9, 0.18, 0.05); noise(0.6, 0.2, 600); },
+    sting() { if (!throttle('st', 0.15)) tone('square', 300, 120, 0.1, 0.12); },
+    volley() { noise(0.15, 0.12, 3000); },
+    buy() { [784, 1046, 1318].forEach((f, i) => tone('triangle', f, 0, 0.1, 0.15, i * 0.05)); },
     over() { [392, 330, 262, 196].forEach((f, i) => tone('triangle', f, 0, 0.3, 0.2, i * 0.18)); },
     clear() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone('square', f, 0, 0.18, 0.12, i * 0.1)); },
   };

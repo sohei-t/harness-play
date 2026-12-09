@@ -20,14 +20,26 @@
     <h1><span>ぶんぶん</span>大行進</h1>
     <p class="lead">花ゲートで仲間を増やし、<br>スズメバチの大群を押し切れ！</p>
     <p class="credit">gstack + Superpowers 制作</p>
-    <p class="best">最高記録 <b id="bestScore">0</b></p>
+    <p class="best">最高記録 <b id="bestScore">0</b>　🍯 <b id="honeyTitle">0</b></p>
     <button id="btnStart" class="big">はじめる</button>
+    <button id="btnShop" class="sub">🍯 はちみつショップ</button>
     <ul class="howto">
       <li><b class="touch">画面のどこでも指で左右になぞる</b><b class="mouse">ドラッグ または ← → / A D</b> で群れが動く</li>
       <li>弾は自動で出る。数が多いほど強い</li>
-      <li>武器アイテムに触れると持ち替え</li>
+      <li><b>？ゲート</b>は中身が見えないガチャ。分かれ道に入ったら変えられない</li>
+      <li><b>武器ルーレット</b>は必ずくぐる。同じ武器ならレベルアップ</li>
+      <li>続けて倒すとコンボ。25 コンボでフィーバー</li>
+      <li>ボスの<b>赤い予告線</b>から逃げるとチャンス（ダメージ 2 倍）</li>
       <li><b class="touch">右上の ❚❚ で一時停止</b><b class="mouse">P キー / 右上の ❚❚ で一時停止</b></li>
     </ul>
+  </section>
+
+  <section id="scrShop" class="screen" hidden>
+    <h2>はちみつショップ</h2>
+    <p class="best">もっている はちみつ 🍯 <b id="honeyShop">0</b></p>
+    <div id="shopList"></div>
+    <p class="note">はちみつは遊ぶたびにスコアに応じてたまる</p>
+    <button id="btnShopBack" class="big">もどる</button>
   </section>
 
   <section id="scrPause" class="screen" hidden>
@@ -53,6 +65,7 @@
     <h2>群れが全滅…</h2>
     <p class="result" id="overInfo"></p>
     <button id="btnRetry" class="big">もう一度</button>
+    <button id="btnShopO" class="sub">🍯 ショップで強化</button>
     <button id="btnTitleO" class="sub">タイトルへ</button>
   </section>
 </div>
