@@ -633,12 +633,13 @@ h1 {
 
 /* 公開版のみ: どのハーネスで作ったかの表示（タイトル画面） */
 .credit {
-  margin: 0;
-  font-size: 12px;
+  margin: 0 0 calc(var(--u) * 6);
+  flex-shrink: 0;
+  font-size: calc(var(--u) * 11);
   letter-spacing: .05em;
   color: #fff3c4;
   background: rgba(34, 18, 2, .6);
   border: 1px solid rgba(255, 233, 168, .6);
   border-radius: 999px;
-  padding: 3px 12px;
+  padding: calc(var(--u) * 2) calc(var(--u) * 12);
 }
