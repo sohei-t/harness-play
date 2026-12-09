@@ -1,0 +1,52 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: radial-gradient(circle at 50% 30%, #5a3b14, #1e1408 70%);
+  overscroll-behavior: none; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  color: #3a2508;
+}
+#stage {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  overflow: hidden; touch-action: none; border-radius: 6px;
+  box-shadow: 0 0 40px rgba(0,0,0,.6);
+}
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#hudButtons {
+  position: absolute; right: 0; top: 0; display: flex; gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px 8px;
+  pointer-events: none;
+}
+.iconBtn {
+  pointer-events: auto; width: 46px; height: 46px; border-radius: 14px; border: 2px solid #ffe9a8;
+  background: rgba(60, 36, 8, .55); color: #fff; font-size: 20px; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; touch-action: manipulation;
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+}
+.iconBtn:active { transform: scale(.93); }
+#overlay {
+  position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(30, 18, 4, .45); padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+}
+#overlay.show { display: flex; }
+.panel {
+  width: 100%; max-width: 320px; text-align: center; padding: 22px 18px 20px;
+  background: linear-gradient(#fff8dc, #ffe39a); border: 4px solid #6b4310; border-radius: 22px;
+  box-shadow: 0 8px 0 #6b4310, 0 16px 30px rgba(0,0,0,.4);
+  animation: pop .35s cubic-bezier(.2,1.6,.4,1);
+}
+@keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.panel h1 { margin: 0 0 4px; font-size: 32px; color: #8a4b00; letter-spacing: 1px; text-shadow: 0 3px 0 #ffd24a; }
+.panel h2 { margin: 0 0 8px; font-size: 26px; color: #8a4b00; }
+.panel p { margin: 6px 0; font-size: 14px; line-height: 1.6; }
+.panel .big { font-size: 20px; font-weight: bold; }
+.panel .help { text-align: left; font-size: 13px; background: rgba(255,255,255,.55); border-radius: 12px; padding: 8px 12px; }
+.btn {
+  display: block; width: 100%; min-height: 52px; margin-top: 12px; border: none; border-radius: 16px;
+  background: linear-gradient(#ffcf3a, #f59a0b); color: #4a2600; font-size: 20px; font-weight: bold;
+  box-shadow: 0 5px 0 #a35a00; cursor: pointer; font-family: inherit; touch-action: manipulation;
+}
+.btn.sub { background: linear-gradient(#fff, #e8dcc0); box-shadow: 0 5px 0 #a08a60; font-size: 17px; }
+.btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #a35a00; }
+.beeLogo { font-size: 44px; line-height: 1; }
