@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2b1a0a">
+<title>ぶんぶん大行進（自作ハーネス v11 制作）</title>
+<link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="frame">
+      <canvas id="game" aria-hidden="true"></canvas>
+
+      <div id="hud-buttons">
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="一時停止" hidden><span class="glyph-pause" aria-hidden="true"></span></button>
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="音を消す" aria-pressed="false"><span class="glyph-note" aria-hidden="true">♪</span></button>
+      </div>
+
+      <section id="screen-title" class="overlay overlay-title" role="dialog" aria-labelledby="title-name">
+        <p class="kicker">はちみつ ランゲーム</p>
+        <h1 id="title-name">
+          <span class="sr-only">ぶんぶん大行進</span>
+          <span class="logo logo-1" aria-hidden="true"><span>ぶ</span><span>ん</span><span>ぶ</span><span>ん</span></span>
+          <span class="logo logo-2" aria-hidden="true"><span>大</span><span>行</span><span>進</span></span>
+        </h1>
+        <p class="lead">花ゲートで仲間を増やし、武器を拾って、スズメバチの群れとボスをやっつけよう。</p>
+        <p class="credit">自作ハーネス v11 制作</p>
+        <p class="best">ハイスコア: <span id="best-title">0</span></p>
+        <ul class="howto">
+          <li><b>スマホ</b><span>画面のどこでも指で左右にドラッグ</span></li>
+          <li><b>PC</b><span>マウスでドラッグ／← → または A D</span></li>
+          <li><b>共通</b><span>P で一時停止</span></li>
+        </ul>
+        <button id="btn-start" class="btn btn-primary" type="button" aria-label="スタート">スタート</button>
+      </section>
+
+      <section id="screen-paused" class="overlay overlay-dim" role="dialog" aria-labelledby="paused-title" hidden>
+        <div class="card">
+          <h2 id="paused-title">一時停止中</h2>
+          <p class="note">P キーか下のボタンで再開できます。</p>
+          <button id="btn-resume" class="btn btn-primary" type="button" aria-label="再開">再開</button>
+        </div>
+      </section>
+
+      <section id="screen-clear" class="overlay overlay-dim" role="dialog" aria-labelledby="clear-title" hidden>
+        <div class="card">
+          <h2 id="clear-title">ステージ 1 クリア</h2>
+          <p class="stat">クリアボーナス <strong id="clear-bonus">+0</strong></p>
+          <p class="stat">スコア <strong id="clear-score">0</strong></p>
+          <button id="btn-next" class="btn btn-primary" type="button" aria-label="次へ">次へ</button>
+        </div>
+      </section>
+
+      <section id="screen-allclear" class="overlay overlay-dim" role="dialog" aria-labelledby="allclear-title" hidden>
+        <div class="card">
+          <h2 id="allclear-title">全ステージクリア</h2>
+          <p class="stat">最終スコア <strong id="allclear-score">0</strong></p>
+          <p class="stat">ハイスコア <strong id="allclear-best">0</strong></p>
+          <button id="btn-title-clear" class="btn btn-primary" type="button" aria-label="タイトルへ">タイトルへ</button>
+        </div>
+      </section>
+
+      <section id="screen-over" class="overlay overlay-dim" role="dialog" aria-labelledby="over-title" hidden>
+        <div class="card card-over">
+          <h2 id="over-title">ゲームオーバー</h2>
+          <p class="stat">スコア <strong id="over-score">0</strong></p>
+          <p class="stat">ハイスコア <strong id="over-best">0</strong></p>
+          <button id="btn-retry" class="btn btn-primary" type="button" aria-label="もう一度">もう一度</button>
+          <button id="btn-title-over" class="btn btn-secondary" type="button" aria-label="タイトルへ">タイトルへ</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="./js/rules/config.js"></script>
+<script src="./js/rules/formulas.js"></script>
+<script src="./js/rules/layout.js"></script>
+<script src="./js/rules/clock.js"></script>
+<script src="./js/rules/stages.js"></script>
+<script src="./js/rules/world.js"></script>
+<script src="./js/rules/flow.js"></script>
+<script src="./js/engine/storage.js"></script>
+<script src="./js/engine/input.js"></script>
+<script src="./js/engine/audio.js"></script>
+<script src="./js/engine/loop.js"></script>
+<script src="./js/render/pool.js"></script>
+<script src="./js/render/canvas.js"></script>
+<script src="./js/render/background.js"></script>
+<script src="./js/render/sprites.js"></script>
+<script src="./js/render/fx.js"></script>
+<script src="./js/render/hud.js"></script>
+<script src="./js/ui.js"></script>
+<script src="./js/main.js"></script>
+</body>
+</html>
