@@ -115,6 +115,29 @@
 
   // ------------------------------------------------------------ 上部の表示
 
+  var DIFF_COLORS = { easy: ['#b8ff7a', '#16400f'], normal: ['#ffe14a', '#4a2c00'], hard: ['#ff8a7a', '#4a0808'] };
+
+  function drawDifficultyChip(ctx, state) {
+    var d = config.DIFFICULTIES && config.DIFFICULTIES[state.difficulty];
+    if (!d) { return; }
+    var c = DIFF_COLORS[d.id] || DIFF_COLORS.normal;
+    var text = d.label + '  ×' + (d.scoreTenths / 10);
+    ctx.save();
+    ctx.font = font(900, 11);
+    var w = Math.ceil(ctx.measureText(text).width) + 16;
+    roundRect(ctx, 12, 66, w, 17, 8.5);
+    ctx.fillStyle = c[0];
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(30,14,0,0.9)';
+    ctx.stroke();
+    ctx.fillStyle = c[1];
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 20, 75);
+    ctx.restore();
+  }
+
   function drawTop(ctx, state, vt, dt) {
     // 武器チップ（左上）
     if (weaponPulse > 0) { weaponPulse = Math.max(0, weaponPulse - dt); }
@@ -145,6 +168,9 @@
     // ステージ名（武器チップの下。右上ボタンにかからない幅に収める）
     var sn = state.stage && state.stage.name ? state.stage.name : '';
     outlinedText(ctx, 'ステージ ' + (state.stageIndex + 1) + (sn ? '  ' + sn : ''), 12, 56, 12, '#fff3cf', 'left', L.stage.w);
+
+    // 難易度（ステージ名の下の小さな札。色は かんたん=緑・ふつう=黄・むずかしい=赤）
+    drawDifficultyChip(ctx, state);
 
     // スコア
     outlinedText(ctx, 'SCORE', L.score.right, L.score.labelY, 10, '#ffd96a', 'right');

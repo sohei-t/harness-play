@@ -24,6 +24,7 @@
   var vt = 0;                 // 見た目用の時間（羽ばたき・ゆれ）。一時停止中は止まる
   var warned = false;
   var quality = 1;
+  var selectedDiff = config.DEFAULT_DIFFICULTY;   // タイトルで選んでいる難易度（保存する。初回は「ふつう」）
 
   var GROUND_COLOR = '#79bd48';
   var ROULETTE = 0.3;                   // P-49: ルーレットが止まってから結果の数字を出す
@@ -43,18 +44,31 @@
   // 画面状態が変わったあとの共通処理
   function afterScreenChange() {
     loop.resetTiming();
-    ui.setSavedStars(store ? store.loadStars() : [0, 0, 0]);
+    ui.setDifficulty(selectedDiff);
+    ui.setSavedStars(store ? store.loadStars(selectedDiff) : [0, 0, 0]);
     ui.show(state);
     syncAudio(document.hidden);
   }
 
   // ------------------------------------------------------------ ボタン・キー
 
+  // タイトルで難易度を選ぶ: 保存し、その難易度のハイスコアと ★ にすぐ切り替える
+  function selectDifficulty(id) {
+    if (state.screen !== 'title') { return; }   // [v1.2 L1] タイトル以外では難易度を変えない（プレイ中に届いても無視）
+    if (!config.DIFFICULTIES[id]) { return; }
+    selectedDiff = id;
+    if (store) { store.saveDifficulty(id); }
+    state.best = store ? store.loadBest(id) : 0;
+    afterScreenChange();
+  }
+
   function handleAction(name) {
+    if (typeof name === 'string' && name.indexOf('diff:') === 0) { selectDifficulty(name.slice(5)); return; }
     switch (name) {
       case 'start':
         audio.cancelScheduled();   // 前の画面で予約した音（★の音・新記録の音など）を持ち越さない
-        state = flow.startGame(state, newSeed());
+        state.best = store ? store.loadBest(selectedDiff) : state.best;
+        state = flow.startGame(state, newSeed(), selectedDiff);
         fx.clear();
         hud.reset(state);
         lastKillMult = 1;
@@ -76,7 +90,7 @@
         fx.clear();
         hud.reset(state);
         if (state.screen === 'allClear') {
-          store.saveBest(state.best);
+          store.saveBest(state.difficulty, state.best);
           audio.allClear();   // ステージ 3 のクリア音（stageClear イベントの audio.clear）とは別の音型
         }
         break;
@@ -90,7 +104,7 @@
         audio.cancelScheduled();   // 前の画面で予約した音（★の音・新記録の音など）を持ち越さない
         state = flow.toTitle(state);
         // 別タブで更新された最高記録もタイトルに反映する（G2 F-03）
-        state.best = Math.max(state.best, store.loadBest());
+        state.best = store.loadBest(selectedDiff);
         fx.clear();
         break;
       default:
@@ -164,6 +178,28 @@
           }
           fx.popup(ev.x, ev.y - 30, sprites.weaponName(ev.weapon), ev.same ? '#b8ff7a' : '#ffffff', 20, ROULETTE);
           break;
+        case 'enemyDive':
+          // 予兆（止まって震える）の合図。突入の瞬間は軽い火花だけ
+          if (ev.phase === 'warn') { audio.diveWarn(); }
+          else { fx.diveGo(ev.x, ev.y); }
+          break;
+        case 'missileWarn':
+          audio.missileWarn();
+          break;
+        case 'missileFire':
+          fx.muzzleMissile(ev.x, ev.y);
+          audio.missileFire();
+          break;
+        case 'missileDown':
+          fx.missileDown(ev);
+          audio.missileDown(ev.combo);
+          break;
+        case 'missileHit':
+          fx.missileHit(s.swarm.x, config.SWARM_Y);
+          fx.popup(s.swarm.x, config.SWARM_Y - formulas.swarmRadius(Math.max(1, ev.after)) - 38,
+            ev.loss > 0 ? '−' + ev.loss : 'ギリギリ！', '#ff7a5a', 24);
+          audio.missileHit();
+          break;
         case 'contact':
           fx.contact(s.swarm.x, config.SWARM_Y);
           if (ev.k > 0) { fx.popup(s.swarm.x, config.SWARM_Y - 34, '−' + ev.k, '#ff6a5a', 18); }
@@ -172,7 +208,7 @@
         case 'comboBreak':
           lastKillMult = 1;
           if (ev.combo >= 2) {
-            fx.popup(config.W - 62, 132, 'コンボ終了 ' + ev.combo, ev.reason === 'sting' ? '#d8a0ff' : '#ffb0a0', 15);
+            fx.popup(config.W - 62, 132, 'コンボ終了 ' + ev.combo, ev.reason === 'sting' ? '#d8a0ff' : (ev.reason === 'missile' ? '#ff8a6a' : '#ffb0a0'), 15);
           }
           break;
         case 'feverStart':
@@ -221,14 +257,14 @@
           fx.shakeBoss();
           break;
         case 'stageClear':
-          store.saveBest(s.best);
-          store.saveStars(ev.stageIndex, ev.stars);
+          store.saveBest(s.difficulty, s.best);
+          store.saveStars(s.difficulty, ev.stageIndex, ev.stars);
           audio.clear();
           audio.stars(ev.stars, 1.3);   // ★ が 1 つずつ弾むタイミング（css の ★ のアニメーションに合わせる）
           screenChanged = true;
           break;
         case 'gameOver':
-          store.saveBest(s.best);
+          store.saveBest(s.difficulty, s.best);
           ui.setOverInfo(ev);
           audio.gameOver();
           if (ev.newRecord) { audio.newRecord(1.5); }
@@ -259,14 +295,15 @@
     ctx.translate(fx.shakeX(), fx.shakeY());
     background.drawBack(ctx, scroll, s);
     sprites.drawWarns(ctx, s, vt);          // ボスの攻撃の予告帯（地面）
+    sprites.drawMissileWarns(ctx, s, vt);   // ミサイルの予告線（赤い点滅）
     sprites.drawGates(ctx, s, vt);          // 生け垣＋つぼみ（中身は描かない）
     sprites.drawWGates(ctx, s, vt);         // 鋼の柵＋木箱（中身は描かない）
-    sprites.drawBoards(ctx, s);             // 中身の一覧の札
     fx.drawReveals(ctx);                    // 通過後に開いた 3 レーン
     sprites.drawEnemies(ctx, s, vt, fx.flashOf);
     sprites.drawBossWeak(ctx, s, vt);
     sprites.drawBullets(ctx, s);
     sprites.drawStings(ctx, s, vt);
+    sprites.drawMissiles(ctx, s, vt);       // 針ミサイル
     fx.drawLaser(ctx, s, vt);
     sprites.drawSwarm(ctx, s, vt);
     fx.drawHurt(ctx, s);
@@ -310,7 +347,9 @@
 
   function boot() {
     store = storage.createStore(function () { return window.localStorage; });
-    state = flow.createInitialState(store.loadBest());
+    selectedDiff = store.loadDifficulty();
+    if (!config.DIFFICULTIES[selectedDiff]) { selectedDiff = config.DEFAULT_DIFFICULTY; }
+    state = flow.createInitialState(store.loadBest(selectedDiff));
 
     canvas.init(document.getElementById('game'), document.getElementById('frame'), document.getElementById('stage'));
     sprites.init();
@@ -320,7 +359,8 @@
     hud.reset(state);
     audio.init(function () { syncAudio(document.hidden); });
     ui.init(handleAction);
-    ui.setSavedStars(store.loadStars());
+    ui.setDifficulty(selectedDiff);
+    ui.setSavedStars(store.loadStars(selectedDiff));
     input.init({
       getSwarmX: function () { return state.swarm.x; },
       getCssWidth: canvas.cssWidth,

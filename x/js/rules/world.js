@@ -42,6 +42,9 @@
       bullets: [],
       stings: [],
       warns: [],
+      difficulty: F.normalizeDifficulty(snapshot.difficulty),
+      missiles: [],
+      missileWarns: [],
       rng: rng.normalizeSeed(seed),
       combo: 0,
       comboTimer: 0,
@@ -58,23 +61,59 @@
       entityId: 1,
       snapshot: {
         stageIndex: snapshot.stageIndex, count: snapshot.count, weapon: snapshot.weapon, score: snapshot.score,
-        runStars: runStars.slice()
+        runStars: runStars.slice(), difficulty: F.normalizeDifficulty(snapshot.difficulty)
       },
       lastStageBonus: 0,
       lastStars: 0
     };
   }
 
-  function spawnEnemy(state, kind, x, y) {
+  /** 敵を置く。蜂の動きの新フィールドは既定で「まっすぐ・撃たない」（乱数は引かない）。opts（テスト用）で上書きできる */
+  function spawnEnemy(state, kind, x, y, opts) {
     var r = config.ENEMY_KINDS[kind].radius;
     var hp = state.stage.hp[kind];
     var e = {
       id: state.nextId++, kind: kind, x: x, y: y, prevX: x, prevY: y, radius: r, halfHeight: null,
       hp: hp, maxHp: hp, bossPhase: null, phaseTime: 0, hitFlash: 0,
-      spawnT: null, attackTimer: 0, attackIndex: 0, enraged: false, summoned: false
+      spawnT: state.t, attackTimer: 0, attackIndex: 0, enraged: false, summoned: false,
+      baseX: x, motion: 'straight', phase: 0, diveY: null, diveState: null, diveTimer: 0, vx: 0, vy: 0,
+      shooter: false, missileTimer: 0, missilesLeft: 0
     };
+    if (opts) {
+      if (opts.motion !== undefined) e.motion = opts.motion;
+      if (opts.phase !== undefined) e.phase = opts.phase;
+      if (opts.shooter !== undefined) e.shooter = !!opts.shooter;
+      if (e.motion === 'dive') { e.diveY = F.diveYOf(e.phase); e.diveState = 'cruise'; }
+      if (e.shooter) { e.missileTimer = config.MISSILE.firstDelay; e.missilesLeft = kind === 'zako' ? config.MISSILE.zakoShots : -1; }
+    }
     state.enemies.push(e);
     return e;
+  }
+
+  /** ステージデータ由来の道中の敵に、出現時に動きの型・位相（・ミサイル係）を決める（SPEC §6.24 の 1b。かんたんは何もしない＝乱数を引かない） */
+  function assignMotion(state, e) {
+    var D = config.DIFFICULTIES[state.difficulty];
+    if (!D.motion) return;
+    var r = rng.rngInt(state.rng, 100);
+    state.rng = r.seed;
+    var p = rng.rngNext(state.rng);
+    state.rng = p.seed;
+    e.motion = F.motionFromRoll(e.kind, r.value);
+    e.phase = p.value;
+    if (e.motion === 'dive') { e.diveY = F.diveYOf(e.phase); e.diveState = 'cruise'; }
+    if (D.missiles) {
+      if (e.kind === 'zako') {
+        var m = rng.rngInt(state.rng, 100);
+        state.rng = m.seed;
+        e.shooter = m.value < config.MISSILE.zakoRate;
+      } else {
+        e.shooter = true;
+      }
+      if (e.shooter) {
+        e.missileTimer = config.MISSILE.firstDelay;
+        e.missilesLeft = e.kind === 'zako' ? config.MISSILE.zakoShots : -1;
+      }
+    }
   }
 
   function spawnBoss(state) {
@@ -131,11 +170,12 @@
     // ボスの撃破にはコンボボーナスを付けない（倍率 1。最大 7,600 点が一度に入りスコアを支配するため。SPEC §6.25）
     var mult = e.kind === 'boss' ? 1 : F.comboMult(state.combo);
     var bonus = e.kind === 'boss' ? 0 : F.comboBonus(e.maxHp, state.combo);
-    state.score += e.maxHp + bonus;
+    var points = F.addScore(e.maxHp + bonus, state.difficulty);
+    state.score += points;
     if (!(state.feverTime > 0)) state.gauge = Math.min(config.GAUGE.max, state.gauge + F.gaugeGain(e.kind));
     events.push({
       type: 'kill', enemyId: e.id, kind: e.kind, maxHp: e.maxHp, x: e.x, y: e.y, cause: cause,
-      combo: state.combo, mult: mult, bonus: bonus, gauge: state.gauge, summoned: !!e.summoned
+      combo: state.combo, mult: mult, bonus: bonus, points: points, gauge: state.gauge, summoned: !!e.summoned
     });
     if (e.kind === 'boss') {
       state.bossKilled = true;
@@ -191,12 +231,51 @@
           e.y += config.BOSS.advanceSpeed * STEP;
         }
       } else {
-        e.y += SCROLL_DY;
+        moveRoadEnemy(state, e, events);
         if (e.y - e.radius > config.H) enemies.splice(i, 1);
       }
     }
     moveGateList(state.gates);
     moveGateList(state.wgates);
+  }
+
+  /** 道中の敵 1 体の移動（SPEC §6.30・§6.31）。straight は v1.1 と同じ式。蜂の動きの横位置は出現からの経過 τ の関数 */
+  function moveRoadEnemy(state, e, events) {
+    if (e.motion === 'straight') { e.y += SCROLL_DY; return; }
+    var lo = config.ROAD_LEFT + e.radius, hi = config.ROAD_RIGHT - e.radius;
+    var tau = state.t - e.spawnT;
+    var x;
+    if (e.motion === 'dive') {
+      if (e.diveState === 'cruise') {
+        e.y += SCROLL_DY;
+        x = e.baseX + F.motionOffset(e.kind, 'dive', tau, e.phase);
+        e.x = x < lo ? lo : (x > hi ? hi : x);
+        if (e.y >= e.diveY) {
+          e.y = e.diveY;
+          e.diveState = 'warn';
+          e.diveTimer = config.DIVE.warnTime;
+          events.push({ type: 'enemyDive', enemyId: e.id, phase: 'warn', x: e.x, y: e.y });
+        }
+      } else if (e.diveState === 'warn') {
+        e.diveTimer -= STEP;
+        if (e.diveTimer <= EPS) {
+          var dx = state.swarm.x - e.x, dy = SY - e.y;
+          var len = Math.sqrt(dx * dx + dy * dy);
+          e.vx = dx / len * config.DIVE.speed;
+          e.vy = dy / len * config.DIVE.speed;
+          e.diveState = 'dive';
+          events.push({ type: 'enemyDive', enemyId: e.id, phase: 'go', x: e.x, y: e.y, targetX: state.swarm.x });
+        }
+      } else {
+        x = e.x + e.vx * STEP;
+        e.x = x < lo ? lo : (x > hi ? hi : x);
+        e.y += e.vy * STEP;
+      }
+      return;
+    }
+    e.y += SCROLL_DY;
+    x = e.baseX + F.motionOffset(e.kind, e.motion, tau, e.phase);
+    e.x = x < lo ? lo : (x > hi ? hi : x);
   }
 
   function moveGateList(list) {
@@ -319,6 +398,78 @@
     }
   }
 
+  // ---------------------------------------------------------------- 手順 3c: 針ミサイル（SPEC §6.32。むずかしいのみ。ほかでは配列が常に空）
+
+  function missileStep(state, events) {
+    var M = config.MISSILE;
+    var t = state.t;
+    var i, e;
+    // [v1.2 L5] ボスが出たら、道中の撃ち手は新しい予告を始めない（飛行中・予告済みのものはそのまま。SPEC §6.32）
+    if (config.DIFFICULTIES[state.difficulty].missiles && !state.bossSpawned) {
+      // ① 予告の開始（出現順＝id 昇順）
+      for (i = 0; i < state.enemies.length; i++) {
+        e = state.enemies[i];
+        if (!e.shooter || e.diveState === 'warn' || e.diveState === 'dive') continue;
+        e.missileTimer -= STEP;
+        if (e.missileTimer <= EPS && e.missilesLeft !== 0 && e.y >= M.minY && e.y <= M.maxY) {
+          var w = { id: state.entityId++, shooterId: e.id, x: state.swarm.x, y: SY, warnFrom: t, fireAt: t + M.warn };
+          state.missileWarns.push(w);
+          events.push({ type: 'missileWarn', warnId: w.id, shooterId: e.id, x: w.x, fireAt: w.fireAt });
+          if (e.kind !== 'zako') e.missileTimer += M.interval[e.kind];   // 雑魚は 1 回だけ（missilesLeft が 0 になる）
+          if (e.missilesLeft > 0) e.missilesLeft -= 1;
+        }
+      }
+    }
+    // ② 予告の処理（作成順）: 時刻が来たら撃ち手が生きていれば発射、いなければ消すだけ
+    for (var k = 0; k < state.missileWarns.length;) {
+      var f = state.missileWarns[k];
+      if (f.fireAt <= t + EPS) {
+        state.missileWarns.splice(k, 1);
+        var shooter = null;
+        for (var q = 0; q < state.enemies.length; q++) if (state.enemies[q].id === f.shooterId) { shooter = state.enemies[q]; break; }
+        if (shooter !== null) {
+          var my = shooter.y + shooter.radius;
+          // 撃ち手の位置から、予告開始時点の群れの位置 (f.x, f.y) へ向かう等速の直線（以後向きを変えない）
+          var mx = shooter.x;
+          var ddx = f.x - mx, ddy = f.y - my;
+          var len = Math.sqrt(ddx * ddx + ddy * ddy);
+          if (len < 1e-6) { ddx = 0; ddy = 1; len = 1; }
+          var m = {
+            id: state.entityId++, warnId: f.id, x: mx, y: my, prevX: mx, prevY: my, radius: M.radius,
+            vx: ddx / len * M.speed, vy: ddy / len * M.speed
+          };
+          state.missiles.push(m);
+          events.push({ type: 'missileFire', warnId: f.id, missileId: m.id, x: m.x, y: m.y, vx: m.vx, vy: m.vy });
+        }
+      } else {
+        k++;
+      }
+    }
+    // ③ 移動（このステップに作ったものも動かす）
+    var ms = state.missiles;
+    for (var j = ms.length - 1; j >= 0; j--) {
+      var mm = ms[j];
+      mm.prevX = mm.x; mm.prevY = mm.y;
+      mm.x += mm.vx * STEP;
+      mm.y += mm.vy * STEP;
+      if (mm.y - mm.radius > config.H || mm.x < -40 || mm.x > config.W + 40) ms.splice(j, 1);
+    }
+  }
+
+  /** ミサイルの撃墜（弾・爆風・光線で共通）: 消す・コンボ +1・スコア（基礎点＋コンボボーナス → 倍率）・ゲージ +1・missileDown */
+  function downMissile(state, m, cause, events) {
+    removeFrom(state.missiles, m);
+    state.combo += 1;
+    state.comboTimer = config.COMBO_WINDOW;
+    if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+    var points = F.addScore(F.missileBase(state.stageIndex, state.combo), state.difficulty);
+    state.score += points;
+    if (!(state.feverTime > 0)) state.gauge = Math.min(config.GAUGE.max, state.gauge + config.MISSILE.gauge);
+    events.push({
+      type: 'missileDown', missileId: m.id, x: m.x, y: m.y, cause: cause, combo: state.combo, points: points, gauge: state.gauge
+    });
+  }
+
   // ---------------------------------------------------------------- 手順 4: 発射
 
   function fireWeapon(state, events) {
@@ -368,24 +519,48 @@
           target = e; bestS = r.s;
         }
       }
-      if (target === null) {
+      // 針ミサイル（s 最小。同じ s なら移動後の y が大きい方、さらに同じなら敵が先 → id 昇順）
+      var mTarget = null, mS = Infinity;
+      for (var mi = 0; mi < state.missiles.length; mi++) {
+        var mm = state.missiles[mi];
+        var mr = F.sweptCircleHitsCircle(b.prevX, b.prevY, b.x, b.y, b.radius, mm.prevX, mm.prevY, mm.x, mm.y, mm.radius);
+        if (!mr.hit) continue;
+        if (mTarget === null || mr.s < mS - EPS ||
+          (Math.abs(mr.s - mS) <= EPS && (mm.y > mTarget.y + EPS || (Math.abs(mm.y - mTarget.y) <= EPS && mm.id < mTarget.id)))) {
+          mTarget = mm; mS = mr.s;
+        }
+      }
+      var missileFirst = mTarget !== null && (target === null || mS < bestS - EPS ||
+        (Math.abs(mS - bestS) <= EPS && mTarget.y > target.y + EPS));
+      if (target === null && mTarget === null) {
         if (b.y >= config.BULLET_DESPAWN_Y) bullets[w0++] = b;
         continue;
       }
-      var px = b.prevX + bestS * (b.x - b.prevX);
-      var py = b.prevY + bestS * (b.y - b.prevY);
-      var crit = target.kind === 'boss' && F.isCritX(px, weak);
-      damageEnemy(state, target, b.damage * fm * (crit ? config.CRIT_MULT : 1), 'bullet', crit, events);
+      var hitS = missileFirst ? mS : bestS;
+      var px = b.prevX + hitS * (b.x - b.prevX);
+      var py = b.prevY + hitS * (b.y - b.prevY);
       var w = config.WEAPONS[b.weapon];
+      if (missileFirst) {
+        downMissile(state, mTarget, 'bullet', events);
+      } else {
+        var crit = target.kind === 'boss' && F.isCritX(px, weak);
+        damageEnemy(state, target, b.damage * fm * (crit ? config.CRIT_MULT : 1), 'bullet', crit, events);
+      }
       if (w.blastRadius > 0) {
         events.push({ type: 'blast', x: px, y: py, radius: w.blastRadius });
         var list = state.enemies.slice();
         for (var k = 0; k < list.length; k++) {
           var o = list[k];
-          if (o === target) continue;
+          if (o === target && !missileFirst) continue;
           if (F.distanceToEnemy(px, py, o) <= w.blastRadius + EPS) {
             damageEnemy(state, o, config.BLAST_RATIO * b.damage * fm, 'blast', false, events);
           }
+        }
+        var mlist = state.missiles.slice();
+        for (var q = 0; q < mlist.length; q++) {
+          var om = mlist[q];
+          var ddx = px - om.x, ddy = py - om.y;
+          if (Math.max(0, Math.sqrt(ddx * ddx + ddy * ddy) - om.radius) <= w.blastRadius + EPS) downMissile(state, om, 'blast', events);
         }
       }
     }
@@ -403,6 +578,11 @@
         var crit = e.kind === 'boss' && F.beamCrit(beam, weak);
         damageEnemy(state, e, dmg * fm * (crit ? config.CRIT_MULT : 1), 'laser', crit, events);
       }
+    }
+    var ml = state.missiles.slice();
+    for (var j = 0; j < ml.length; j++) {
+      var m = ml[j];
+      if (F.circleOverlapsBand(m.x, m.y, m.radius, beam.x, beam.width, beam.yTop, beam.yBottom)) downMissile(state, m, 'laser', events);
     }
   }
 
@@ -501,6 +681,35 @@
     state.swarm.x = F.clampSwarmX(state.swarm.x, state.count);
   }
 
+  // ---------------------------------------------------------------- 手順 7c: 針ミサイルの命中（SPEC §6.32）
+
+  function processMissiles(state, events) {
+    if (state.missiles.length === 0) return;
+    var core = F.stingCoreRadius();
+    var hits = [];
+    for (var i = 0; i < state.missiles.length; i++) {
+      var m = state.missiles[i];
+      var r = F.sweptCircleHitsCircle(state.swarm.prevX, SY, state.swarm.x, SY, core, m.prevX, m.prevY, m.x, m.y, m.radius);
+      if (r.hit) hits.push({ m: m, s: r.s });
+    }
+    if (hits.length === 0) return;
+    hits.sort(function (a, b) { return (a.s - b.s) || (a.m.id - b.m.id); });
+    for (var k = 0; k < hits.length; k++) {
+      var ms = hits[k].m;
+      var before = state.count;
+      var res = F.missileLoss(before);
+      state.count = res.after;
+      removeFrom(state.missiles, ms);
+      events.push({ type: 'missileHit', x: ms.x, y: ms.y, loss: res.loss, before: before, after: res.after });
+      if (state.combo > 0) {
+        events.push({ type: 'comboBreak', combo: state.combo, reason: 'missile' });
+        state.combo = 0;
+        state.comboTimer = 0;
+      }
+    }
+    state.swarm.x = F.clampSwarmX(state.swarm.x, state.count);
+  }
+
   // ---------------------------------------------------------------- 手順 8: 接触
 
   function processContacts(state, events) {
@@ -581,7 +790,7 @@
       while (state.spawnCursor < stage.spawns.length && stage.spawns[state.spawnCursor].t <= state.t + EPS) {
         var sp = stage.spawns[state.spawnCursor++];
         if (sp.type === 'enemy') {
-          spawnEnemy(state, sp.kind, sp.x, -config.ENEMY_KINDS[sp.kind].radius);
+          assignMotion(state, spawnEnemy(state, sp.kind, sp.x, -config.ENEMY_KINDS[sp.kind].radius));
         } else if (sp.type === 'gate' || sp.type === 'wgate') {
           var sh = rng.rngShuffle(state.rng, sp.pool);
           state.rng = sh.seed;
@@ -598,6 +807,7 @@
     // 3. 移動、3b. ボスの攻撃
     moveEntities(state, events);
     bossAttackStep(state, events);
+    missileStep(state, events);
 
     // 4. 発射
     fireWeapon(state, events);
@@ -612,6 +822,7 @@
       processGates(state, events);    // 6
       processWGates(state, events);   // 7
       processStings(state, events);   // 7b
+      processMissiles(state, events); // 7c
       processContacts(state, events); // 8
     }
 
@@ -630,7 +841,7 @@
         newRecord: sc > bestBefore, toBest: Math.max(0, bestBefore - sc)
       });
     } else if (state.bossKilled) {
-      var bonus = F.stageBonus(state.count);
+      var bonus = F.addScore(F.stageBonus(state.count), state.difficulty);
       state.score += bonus;
       state.lastStageBonus = bonus;
       var so = F.starsOf(stage, state.count, state.maxCombo);
@@ -639,7 +850,7 @@
       state.screen = 'stageClear';
       state.best = Math.max(state.best, F.displayScore(state.score));
       events.push({
-        type: 'stageClear', stageIndex: state.stageIndex, bonus: bonus, count: state.count,
+        type: 'stageClear', stageIndex: state.stageIndex, bonus: bonus, points: bonus, count: state.count,
         stars: so.stars, missions: so.missions, maxCombo: state.maxCombo, jackpots: state.jackpots
       });
     }

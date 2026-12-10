@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2b1a0a">
 <title>ぶんぶん大行進（自作ハーネス v11 制作）</title>
-<link rel="stylesheet" href="./css/style.css?v=1.1b">
+<link rel="stylesheet" href="./css/style.css?v=1.2">
 </head>
 <body>
 <div id="app">
@@ -25,21 +25,24 @@
           <span class="logo logo-1" aria-hidden="true"><span>ぶ</span><span>ん</span><span>ぶ</span><span>ん</span></span>
           <span class="logo logo-2" aria-hidden="true"><span>大</span><span>行</span><span>進</span></span>
         </h1>
-        <p class="lead">？のゲートと武器の箱で運だめし。コンボとフィーバーで、スズメバチのボスをやっつけよう。</p>
+        <p class="lead">？のゲートと武器の箱で運だめし。スズメバチのボスをやっつけよう。</p>
         <p class="credit">自作ハーネス v11 制作</p>
+        <div id="diff-group" class="diff" role="radiogroup" aria-labelledby="diff-label">
+          <p id="diff-label" class="diff-label">むずかしさをえらぶ</p>
+          <button id="btn-diff-easy" class="diff-opt diff-easy" type="button" role="radio" aria-label="かんたん（スコア ×1）" aria-checked="false" tabindex="-1" data-diff="easy"><span class="diff-pips" aria-hidden="true">●○○</span><span class="diff-name">かんたん</span><span class="diff-mult">×1</span></button>
+          <button id="btn-diff-normal" class="diff-opt diff-normal" type="button" role="radio" aria-label="ふつう（スコア ×1.3）" aria-checked="true" tabindex="0" data-diff="normal"><span class="diff-pips" aria-hidden="true">●●○</span><span class="diff-name">ふつう</span><span class="diff-mult">×1.3</span></button>
+          <button id="btn-diff-hard" class="diff-opt diff-hard" type="button" role="radio" aria-label="むずかしい（スコア ×1.6）" aria-checked="false" tabindex="-1" data-diff="hard"><span class="diff-pips" aria-hidden="true">●●●</span><span class="diff-name">むずかしい</span><span class="diff-mult">×1.6</span></button>
+        </div>
+        <p id="diff-desc" class="diff-desc" aria-live="polite">敵が蜂のようにゆらゆら蛇行。ときどき体当たり！</p>
         <p class="best-row">
           <span class="best">ハイスコア <span id="best-title">0</span></span>
           <span class="best best-stars">あつめた<span class="star-mark" aria-hidden="true">★</span> <span id="stars-title">0</span> / 9</span>
         </p>
-        <ul class="howto">
-          <li><b>スマホ</b><span>画面のどこでも指で左右にドラッグ</span></li>
-          <li><b>PC</b><span>マウスでドラッグ／← → か A D。P で一時停止</span></li>
-        </ul>
         <ul class="howto rules" aria-label="あそびかた">
-          <li><b>？ゲート</b><span>通るまで中身はひみつ。上の札がヒント</span></li>
+          <li><b>操作</b><span>スマホは画面のどこでも指で左右にドラッグ／PC はマウスでドラッグ、← → か A D。P で一時停止</span></li>
+          <li><b>？ゲート</b><span>通るまで中身はひみつ。どれを通るか運だめし</span></li>
           <li><b>武器の箱</b><span>必ずどれかを引く。同じ武器なら仲間 +15</span></li>
-          <li><b>コンボ</b><span>続けて倒すと得点アップ。止まると途切れる</span></li>
-          <li><b>フィーバー</b><span>ゲージ満タンでダメージ 2 倍</span></li>
+          <li><b>コンボ</b><span>続けて倒すと得点アップ。ゲージ満タンでフィーバー</span></li>
           <li><b>ボス</b><span>光る弱点をねらうと 2 倍。毒針はよけよう</span></li>
         </ul>
         <button id="btn-start" class="btn btn-primary" type="button" aria-label="スタート">スタート</button>
@@ -56,6 +59,7 @@
       <section id="screen-clear" class="overlay overlay-dim overlay-reveal" role="dialog" aria-labelledby="clear-title" hidden>
         <div class="card card-clear">
           <h2 id="clear-title">ステージ 1 クリア</h2>
+          <p id="clear-diff" class="diff-badge">ふつう ×1.3</p>
           <p class="stars-row" aria-live="polite">
             <span id="clear-star-0" class="star">☆</span><span id="clear-star-1" class="star">☆</span><span id="clear-star-2" class="star">☆</span>
           </p>
@@ -77,6 +81,7 @@
       <section id="screen-allclear" class="overlay overlay-dim" role="dialog" aria-labelledby="allclear-title" hidden>
         <div class="card">
           <h2 id="allclear-title">全ステージクリア</h2>
+          <p id="allclear-diff" class="diff-badge">ふつう ×1.3</p>
           <p class="stat">最終スコア <strong id="allclear-score">0</strong></p>
           <p class="stat">ハイスコア <strong id="allclear-best">0</strong></p>
           <p class="stars-total">あつめた<span class="star-mark" aria-hidden="true">★</span> <strong id="allclear-stars">0 / 9</strong></p>
@@ -92,6 +97,7 @@
       <section id="screen-over" class="overlay overlay-dim" role="dialog" aria-labelledby="over-title" hidden>
         <div class="card card-over">
           <h2 id="over-title">ゲームオーバー</h2>
+          <p id="over-diff" class="diff-badge">ふつう ×1.3</p>
           <p class="stat">スコア <strong id="over-score">0</strong></p>
           <p class="stat">ハイスコア <strong id="over-best">0</strong></p>
           <p id="over-gap" class="over-gap" aria-live="polite" hidden></p>
@@ -103,25 +109,25 @@
   </div>
 </div>
 
-<script src="./js/rules/config.js?v=1.1"></script>
-<script src="./js/rules/rng.js?v=1.1"></script>
-<script src="./js/rules/formulas.js?v=1.1"></script>
-<script src="./js/rules/layout.js?v=1.1"></script>
-<script src="./js/rules/clock.js?v=1.1"></script>
-<script src="./js/rules/stages.js?v=1.1"></script>
-<script src="./js/rules/world.js?v=1.1"></script>
-<script src="./js/rules/flow.js?v=1.1"></script>
-<script src="./js/engine/storage.js?v=1.1"></script>
-<script src="./js/engine/input.js?v=1.1"></script>
-<script src="./js/engine/audio.js?v=1.1"></script>
-<script src="./js/engine/loop.js?v=1.1"></script>
-<script src="./js/render/pool.js?v=1.1"></script>
-<script src="./js/render/canvas.js?v=1.1"></script>
-<script src="./js/render/background.js?v=1.1"></script>
-<script src="./js/render/sprites.js?v=1.1"></script>
-<script src="./js/render/fx.js?v=1.1"></script>
-<script src="./js/render/hud.js?v=1.1"></script>
-<script src="./js/ui.js?v=1.1"></script>
-<script src="./js/main.js?v=1.1"></script>
+<script src="./js/rules/config.js?v=1.2"></script>
+<script src="./js/rules/rng.js?v=1.2"></script>
+<script src="./js/rules/formulas.js?v=1.2"></script>
+<script src="./js/rules/layout.js?v=1.2"></script>
+<script src="./js/rules/clock.js?v=1.2"></script>
+<script src="./js/rules/stages.js?v=1.2"></script>
+<script src="./js/rules/world.js?v=1.2"></script>
+<script src="./js/rules/flow.js?v=1.2"></script>
+<script src="./js/engine/storage.js?v=1.2"></script>
+<script src="./js/engine/input.js?v=1.2"></script>
+<script src="./js/engine/audio.js?v=1.2"></script>
+<script src="./js/engine/loop.js?v=1.2"></script>
+<script src="./js/render/pool.js?v=1.2"></script>
+<script src="./js/render/canvas.js?v=1.2"></script>
+<script src="./js/render/background.js?v=1.2"></script>
+<script src="./js/render/sprites.js?v=1.2"></script>
+<script src="./js/render/fx.js?v=1.2"></script>
+<script src="./js/render/hud.js?v=1.2"></script>
+<script src="./js/ui.js?v=1.2"></script>
+<script src="./js/main.js?v=1.2"></script>
 </body>
 </html>

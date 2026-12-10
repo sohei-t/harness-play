@@ -631,6 +631,127 @@ h1 {
   .over-gap.record { animation: none; }
 }
 
+/* ---- タイトルの難易度えらび（v1.2）: はちみつ色の 3 つの札。選んだ札が蜜をたたえて浮く ---- */
+.overlay-title { overflow-y: auto; padding-top: calc(var(--u) * 12); padding-bottom: calc(var(--u) * 12); }
+
+.diff {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(var(--u) * 7);
+  width: calc(var(--u) * 304);
+  margin: calc(var(--u) * 2) 0 0;
+}
+
+.diff-label {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin: 0;
+  padding: 0 calc(var(--u) * 12);
+  border-radius: 999px;
+  background: rgba(34, 18, 2, 0.72);
+  color: var(--cream-deep);
+  font-size: calc(var(--u) * 11);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.diff-opt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 1);
+  min-height: calc(var(--u) * 54);
+  padding: calc(var(--u) * 6) calc(var(--u) * 2) calc(var(--u) * 5);
+  border: 3px solid var(--cocoa);
+  border-radius: calc(var(--u) * 16) calc(var(--u) * 16) calc(var(--u) * 10) calc(var(--u) * 10);
+  background: linear-gradient(180deg, rgba(255, 248, 224, 0.9), rgba(255, 227, 154, 0.9));
+  color: var(--cocoa);
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 4px 0 var(--cocoa);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+
+.diff-opt .diff-pips {
+  font-size: calc(var(--u) * 9);
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+
+.diff-easy .diff-pips { color: #3f8a2a; }
+.diff-normal .diff-pips { color: #d98200; }
+.diff-hard .diff-pips { color: #d42a1e; }
+
+.diff-opt .diff-name {
+  font-size: calc(var(--u) * 14);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.diff-opt .diff-mult {
+  font-family: var(--font-num);
+  font-size: calc(var(--u) * 11);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--cocoa-soft);
+}
+
+.diff-opt[aria-checked="true"] {
+  transform: translateY(calc(var(--u) * -3));
+  background: linear-gradient(180deg, #ffe27a 0%, var(--honey) 55%, var(--amber) 100%);
+  box-shadow: 0 7px 0 var(--cocoa), 0 0 0 3px var(--cream), 0 0 calc(var(--u) * 16) rgba(255, 198, 26, 0.75);
+}
+
+.diff-opt[aria-checked="true"] .diff-mult { color: var(--cocoa); }
+
+.diff-opt:active { transform: translateY(calc(var(--u) * 1)); box-shadow: 0 2px 0 var(--cocoa); }
+
+.diff-opt:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--cocoa);
+}
+
+.diff-desc {
+  width: calc(var(--u) * 304);
+  min-height: calc(var(--u) * 34);
+  margin: calc(var(--u) * 8) 0 calc(var(--u) * 6);
+  padding: calc(var(--u) * 4) calc(var(--u) * 10);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(var(--u) * 12);
+  background: rgba(34, 18, 2, 0.72);
+  border: 2px solid rgba(255, 198, 26, 0.7);
+  color: var(--cream);
+  font-size: calc(var(--u) * 12);
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.diff-badge {
+  margin: calc(var(--u) * -4) 0 calc(var(--u) * 8);
+  padding: calc(var(--u) * 1) calc(var(--u) * 12);
+  border-radius: 999px;
+  background: var(--cocoa);
+  color: var(--honey);
+  font-size: calc(var(--u) * 12);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.overlay-title .howto { width: calc(var(--u) * 304); padding: calc(var(--u) * 5) calc(var(--u) * 10); }
+.overlay-title .howto li { font-size: calc(var(--u) * 11); line-height: 1.4; }
+.overlay-title .best-row { margin-bottom: calc(var(--u) * 6); }
+.overlay-title .btn { margin-top: calc(var(--u) * 8); }
+
+@media (prefers-reduced-motion: reduce) {
+  .diff-opt { transition: none; }
+}
+
 /* 公開版のみ: どのハーネスで作ったかの表示（タイトル画面） */
 .credit {
   margin: 0 0 calc(var(--u) * 6);

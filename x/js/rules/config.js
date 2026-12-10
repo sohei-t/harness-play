@@ -48,13 +48,33 @@
     COMBO_WINDOW: 2.5, COMBO_TABLE: [[50, 3], [25, 2], [10, 1.5], [0, 1]],                            // P-81, P-82
     GAUGE: { max: 100, zako: 1, elite: 8, giant: 20, boss: 0, jackpot: 25 },                          // P-83
     FEVER: { time: 6, mult: 2 },                                                                      // P-84
+    // ---- v1.2（SPEC §4.10〜§4.12。data_models §13.1）
+    DIFFICULTIES: {                                                                                   // P-101〜P-103
+      easy: { id: 'easy', label: 'かんたん', scoreTenths: 10, motion: false, missiles: false },
+      normal: { id: 'normal', label: 'ふつう', scoreTenths: 13, motion: true, missiles: false },
+      hard: { id: 'hard', label: 'むずかしい', scoreTenths: 16, motion: true, missiles: true }
+    },
+    DIFFICULTY_ORDER: ['easy', 'normal', 'hard'],
+    DEFAULT_DIFFICULTY: 'normal',                                                                     // P-104（画面の初回既定）
+    RULES_DEFAULT_DIFFICULTY: 'easy',                                                                 // ルール側で省略・無効のとき（I-40）
+    MOTION: {
+      sway: { amp: 28, period: 1.6 }, zigzag: { amp: 36, period: 1.2 },                               // P-111, P-112
+      giantSway: { amp: 16, period: 2.4 }, cruise: { amp: 20, period: 1.6 },                          // P-113, P-114
+      weights: { zako: [45, 80], elite: [30, 50] }                                                    // P-115
+    },
+    DIVE: { yBase: 170, yRange: 100, warnTime: 0.5, speed: 300 },                                     // P-121〜P-123
+    MISSILE: {
+      zakoRate: 25, firstDelay: 0.5, interval: { elite: 1.6, giant: 1.2 }, zakoShots: 1,              // P-131〜P-133（v1.2 強化後）
+      minY: 40, maxY: 360, warn: 0.7, speed: 270, radius: 6, lossRate: 0.20,                          // P-133〜P-137
+      score: [10, 20, 30], gauge: 1                                                                   // P-138
+    },
     GATE_PASS_Y: SWARM_Y,
     T_BOSS_MAX: (SWARM_Y - SWARM_R_MIN - (BOSS.stopY + BOSS.halfHeight)) / BOSS.advanceSpeed +
       (BOSS.stopY - BOSS.spawnY) / SCROLL_SPEED + BOSS.battleTime,
     STAGE_COUNT: 3,
     FORMATION_DT: 0.6, FORMATION_DX: 48, FORMATION_MIN: 4,
     STAGE_TIME_MIN: 60, STAGE_TIME_MAX: 90,
-    STORAGE_KEY: 'bunbun-march.v1',
+    STORAGE_KEY: 'bunbun-march.v2', LEGACY_STORAGE_KEY: 'bunbun-march.v1',                            // v1.2: 新キー（旧キーは読むだけ。SPEC §6.33）
     DEFAULT_SEED: 1, BOT_STAGE_SEED_STEP: 1000
   };
 

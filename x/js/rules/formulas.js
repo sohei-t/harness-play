@@ -201,6 +201,11 @@
     return distToRect(enemy.x, enemy.y, bx0, bx1, yTop, yBottom) <= enemy.radius + EPS;
   }
 
+  /** 円（中心 (cx, cy)・半径 r）が縦の帯と重なるか（ミサイルの撃墜に使う） */
+  function circleOverlapsBand(cx, cy, r, bandX, width, yTop, yBottom) {
+    return distToRect(cx, cy, bandX - width / 2, bandX + width / 2, yTop, yBottom) <= r + EPS;
+  }
+
   /** レーザーの帯。照射中でなければ null。ダメージ判定と描画が同じ関数を使う */
   function laserBeam(state) {
     if (!(state.laserOn && state.weapon === 'laser')) return null;
@@ -229,22 +234,6 @@
       case 'x2': return 'hit';
       default: return 'miss';
     }
-  }
-
-  var TIER_RANK = { jackpot: 0, hit: 1, miss: 2 };
-  var OP_RANK = { x3: 0, x2: 1, '+': 2, '-': 3, '/2': 4 };
-
-  /** 札の並び（良い順。描画専用）: 等級 → ×3 → ×2 → +N（大きい順）→ −N（小さい順）→ ÷2。同じ値は pool の順。引数は変えない */
-  function boardOrder(pool) {
-    return pool.map(function (g, i) { return { g: g, i: i }; }).sort(function (a, b) {
-      var ta = TIER_RANK[gateTier(a.g)], tb = TIER_RANK[gateTier(b.g)];
-      if (ta !== tb) return ta - tb;
-      var oa = OP_RANK[a.g.op], ob = OP_RANK[b.g.op];
-      if (oa !== ob) return oa - ob;
-      if (a.g.op === '+' && a.g.n !== b.g.n) return b.g.n - a.g.n;
-      if (a.g.op === '-' && a.g.n !== b.g.n) return a.g.n - b.g.n;
-      return a.i - b.i;
-    }).map(function (o) { return o.g; });
   }
 
   /** コンボ倍率（P-82） */
@@ -311,6 +300,67 @@
     return config.BOSS_BUDGET_RATIO * config.FIRE_CAP_COUNT * minCoef * (B.battleTime + advance);
   }
 
+
+  // ---------------------------------------------------------------- v1.2: 難易度・スコア倍率・蜂の動き・ミサイル（SPEC §4.10〜§4.12）
+
+  /** 難易度 id の正規化: 3 つのどれかならそのまま、それ以外（省略・無効）は 'easy'（ルール側の既定。I-40） */
+  function normalizeDifficulty(d) {
+    return (typeof d === 'string' && Object.prototype.hasOwnProperty.call(config.DIFFICULTIES, d)) ? d : config.RULES_DEFAULT_DIFFICULTY;
+  }
+
+  /** スコア加算 = floor(base × 倍率 / 10)（整数どうしの計算。小数の掛け算は誤差が出るので使わない。P-102） */
+  function addScore(base, difficulty) {
+    var tenths = config.DIFFICULTIES[normalizeDifficulty(difficulty)].scoreTenths;
+    if (tenths === 10) return base;   // 倍率 ×1: v1.1 と同じ値のまま（整数なら floor(base × 10 / 10) と同じ。合成ステージの小数 HP もそのまま）
+    return Math.floor((base * tenths) / 10 + EPS);
+  }
+
+  /** 三角波（−1〜1）。u の小数部 f について f < 0.25 → 4f、f < 0.75 → 2 − 4f、それ以外 → 4f − 4（P-112） */
+  function tri(u) {
+    var f = u - Math.floor(u);
+    if (f < 0.25) return 4 * f;
+    if (f < 0.75) return 2 - 4 * f;
+    return 4 * f - 4;
+  }
+
+  /** 蜂の動きの横のずれ（px）。kind: 'zako'|'elite'|'giant'、motion: 'sway'|'zigzag'|'dive'（巡航）、tau: 出現からの秒、phase: 位相 φ */
+  function motionOffset(kind, motion, tau, phase) {
+    var M = config.MOTION;
+    var spec;
+    if (kind === 'giant') spec = M.giantSway;
+    else if (motion === 'zigzag') spec = M.zigzag;
+    else if (motion === 'dive') spec = M.cruise;
+    else spec = M.sway;
+    var u = tau / spec.period + phase;
+    if (motion === 'zigzag' && kind !== 'giant') return spec.amp * tri(u);
+    return spec.amp * Math.sin(2 * Math.PI * u);
+  }
+
+  /** 型の出やすさ（P-115）: roll は rngInt(100) の値。巨大は常に sway */
+  function motionFromRoll(kind, roll) {
+    if (kind === 'giant') return 'sway';
+    var w = kind === 'elite' ? config.MOTION.weights.elite : config.MOTION.weights.zako;
+    if (roll < w[0]) return 'sway';
+    if (roll < w[1]) return 'zigzag';
+    return 'dive';
+  }
+
+  /** 急降下を始める高さ（P-121） */
+  function diveYOf(phase) { return config.DIVE.yBase + config.DIVE.yRange * phase; }
+
+  /** ミサイルの損失（P-137）: loss = max(1, ceil(n × 0.10))、after = max(1, n − loss)。戻りの loss は実際に減った量 */
+  function missileLoss(n) {
+    var l = Math.max(1, Math.ceil(n * config.MISSILE.lossRate - EPS));
+    var after = Math.max(1, n - l);
+    return { loss: n - after, after: after };
+  }
+
+  /** ミサイル撃墜の基礎点＋コンボボーナス（P-138）。combo は撃墜後のコンボ数。ステージは 0 始まり */
+  function missileBase(stageIndex, combo) {
+    var base = config.MISSILE.score[stageIndex] === undefined ? config.MISSILE.score[0] : config.MISSILE.score[stageIndex];
+    return base + comboBonus(base, combo);
+  }
+
   /** 毒針の当たり判定に使う群れの半径（芯の半径。群れの最小半径と同じで数に依らない。P-77） */
   function stingCoreRadius() { return config.STING.core; }
 
@@ -326,10 +376,11 @@
     clampCount: clampCount, drawCount: drawCount, circleOverlapsCircle: circleOverlapsCircle,
     sweptCircleHitsCircle: sweptCircleHitsCircle, sweptCircleHitsBoss: sweptCircleHitsBoss,
     circleOverlapsBoss: circleOverlapsBoss, distanceToEnemy: distanceToEnemy,
-    enemyOverlapsBand: enemyOverlapsBand, laserBeam: laserBeam, shouldLaserSound: shouldLaserSound,
-    laneOf: laneOf, gateTier: gateTier, boardOrder: boardOrder, comboMult: comboMult, comboBonus: comboBonus,
+    enemyOverlapsBand: enemyOverlapsBand, circleOverlapsBand: circleOverlapsBand, laserBeam: laserBeam, shouldLaserSound: shouldLaserSound,
+    laneOf: laneOf, gateTier: gateTier, comboMult: comboMult, comboBonus: comboBonus,
     gaugeGain: gaugeGain, stingLoss: stingLoss, weakPointX: weakPointX, bossWeak: bossWeak, isCritX: isCritX,
-    beamCrit: beamCrit, starsOf: starsOf, bossBudget: bossBudget, stingCoreRadius: stingCoreRadius
+    beamCrit: beamCrit, normalizeDifficulty: normalizeDifficulty, addScore: addScore, tri: tri,
+    motionOffset: motionOffset, motionFromRoll: motionFromRoll, diveYOf: diveYOf, missileLoss: missileLoss, missileBase: missileBase, starsOf: starsOf, bossBudget: bossBudget, stingCoreRadius: stingCoreRadius
   };
   if (IS_NODE) { module.exports = api; } else { BB.formulas = api; }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -910,17 +910,9 @@
   // ------------------------------------------------------------ 描画
 
   // ------------------------------------------------------------ ガチャのゲートの描画（V-16・V-17）
-  // 通過前のパネルは中身を一切描かない（つぼみ・木箱の「？」の絵だけ）。中身の一覧（札）は別の関数に分けてある
+  // 通過前のパネルは中身を一切描かない（つぼみ・木箱の「？」の絵だけ。3 本とも見た目は完全に同一。v1.2 で中身の一覧札は廃止）
 
-  var WEAPON_ORDER = ['normal', 'machinegun', 'bazooka', 'laser'];
-  var BOARD_OFF = 46;           // 札の中心はゲート中心の 46px 上（進行方向側）
-  var CHIP_W = 56;
-  var CHIP_H = 22;
-  var CHIP_GAP = 4;
-  var CHIP_COLORS = {
-    jackpot: ['#ffd23a', '#5a2e00'], hit: ['#b8ff7a', '#16400f'], miss: ['#ff8a7a', '#5a0c0c']
-  };
-  var boardCache = (typeof WeakMap === 'function') ? new WeakMap() : null;   // lanes 配列 → 札の中身（毎コマ作り直さない）
+  var TILT_MAX = 0.5;          // 蜂の動きで体を傾ける上限（ラジアン）
 
   function bounds() { return config.LANE_BOUNDS; }
 
@@ -983,68 +975,6 @@
     if (!ready || !S.crate) { drawPanelsFallback(ctx, list, '#8aa0b4'); return; }
     drawDividers(ctx, list, S.fence);
     drawPanels(ctx, list, S.crate, vt, 0.8);
-  }
-
-  function boardOf(lanes, weapon) {
-    var d = boardCache && boardCache.get(lanes);
-    if (d) { return d; }
-    d = { texts: [], tiers: [], weapons: [] };
-    var i;
-    if (weapon) {
-      var ws = lanes.slice().sort(function (a, b) { return WEAPON_ORDER.indexOf(a) - WEAPON_ORDER.indexOf(b); });
-      for (i = 0; i < ws.length; i++) { d.weapons.push(ws[i]); d.texts.push(weaponName(ws[i])); d.tiers.push('weapon'); }
-    } else {
-      var ord = formulas.boardOrder(lanes);
-      for (i = 0; i < ord.length; i++) { d.texts.push(gateLabel(ord[i])); d.tiers.push(formulas.gateTier(ord[i])); }
-    }
-    if (boardCache) { boardCache.set(lanes, d); }
-    return d;
-  }
-
-  function drawBoard(ctx, gp, weapon) {
-    var d = boardOf(gp.lanes, weapon);
-    var by = gp.y - BOARD_OFF;
-    var pw = CHIP_W * 3 + CHIP_GAP * 2 + 12;
-    var px = config.W / 2 - pw / 2;
-    var ph = CHIP_H + 10;
-    // 吊るす紐
-    ctx.strokeStyle = weapon ? '#26343f' : '#3a2008';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(px + 16, by + ph / 2); ctx.lineTo(px + 22, gp.y - 22);
-    ctx.moveTo(px + pw - 16, by + ph / 2); ctx.lineTo(px + pw - 22, gp.y - 22);
-    ctx.stroke();
-    // 札の板
-    rrect(ctx, px, by - ph / 2, pw, ph, 8);
-    ctx.fillStyle = weapon ? '#5b7388' : '#7a4a22';
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = weapon ? '#26343f' : '#2a1604';
-    ctx.stroke();
-    ctx.font = '900 15px ' + FONT;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (var i = 0; i < 3; i++) {
-      var cx = px + 6 + CHIP_W / 2 + i * (CHIP_W + CHIP_GAP);
-      var cc = CHIP_COLORS[d.tiers[i]];
-      rrect(ctx, cx - CHIP_W / 2, by - CHIP_H / 2, CHIP_W, CHIP_H, 6);
-      ctx.fillStyle = cc ? cc[0] : '#dfe8f0';
-      ctx.fill();
-      if (cc) {
-        ctx.fillStyle = cc[1];
-        ctx.fillText(d.texts[i], cx, by + 1, CHIP_W - 6);
-      } else {
-        var ic = S.icons && S.icons[d.weapons[i]];
-        if (ic) { ctx.drawImage(ic.img, cx - 13, by - 13, 26, 26); }
-      }
-    }
-  }
-
-  // 中身の一覧の札（良い順。どのレーンかは分からない）
-  function drawBoards(ctx, state) {
-    var i;
-    for (i = 0; i < state.gates.length; i++) { if (!state.gates[i].resolved) { drawBoard(ctx, state.gates[i], false); } }
-    for (i = 0; i < state.wgates.length; i++) { if (!state.wgates[i].resolved) { drawBoard(ctx, state.wgates[i], true); } }
   }
 
   // 被弾の白点滅（V-05）。0.08 秒白く光り、次に光れるのは開始から 0.16 秒後。
@@ -1119,8 +1049,184 @@
         ctx.drawImage(rg.img, e.x - 170, e.y - 80, 340, 160);
         ctx.restore();
       }
-      blit(ctx, (white ? (raged ? set.rageFlash : set.flash) : (raged ? set.rage : set.normal))[frame],
-        e.x + (e.kind === 'boss' ? bossSway(e, vt) : 0), e.y);
+      var spr = (white ? (raged ? set.rageFlash : set.flash) : (raged ? set.rage : set.normal))[frame];
+      if (e.kind === 'boss') { blit(ctx, spr, e.x + bossSway(e, vt), e.y); continue; }
+      drawRoadEnemy(ctx, e, spr, state, vt);
+    }
+  }
+
+  function blitRot(ctx, s, x, y, ang) {
+    if (!ang) { blit(ctx, s, x, y); return; }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.drawImage(s.img, -s.cx, -s.cy, s.w, s.h);
+    ctx.restore();
+  }
+
+  // 蜂の動きの進行方向への傾き（ラジアン。下向きの蜂が進む向きへ頭を振る）。まっすぐ前進の敵は 0
+  // 速度は動きの式の数値微分（状態を持たない）。急降下中は e.vx・e.vy をそのまま使う
+  function enemyTilt(e, state) {
+    var m = e.motion;
+    if (!m || m === 'straight') { return 0; }
+    var vx = 0;
+    var vy = config.SCROLL_SPEED;
+    if (m === 'dive') {
+      if (e.diveState === 'dive') { vx = e.vx || 0; vy = e.vy || vy; }
+      else if (e.diveState === 'warn') { return 0; }
+      else { vx = diffOffset(e, state); }
+    } else {
+      vx = diffOffset(e, state);
+    }
+    var a = Math.atan2(-vx, vy);
+    return a > TILT_MAX ? TILT_MAX : (a < -TILT_MAX ? -TILT_MAX : a);
+  }
+
+  function diffOffset(e, state) {
+    var tau = state.t - (e.spawnT || 0);
+    var h = 0.02;
+    var kind = e.kind;
+    var motion = e.motion;
+    return (formulas.motionOffset(kind, motion, tau + h, e.phase || 0) - formulas.motionOffset(kind, motion, tau - h, e.phase || 0)) / (2 * h);
+  }
+
+  // 道中の敵 1 体: 傾き・急降下の予兆（震え＋「！」＋赤い光）・突入中の残像
+  function drawRoadEnemy(ctx, e, spr, state, vt) {
+    var x = e.x;
+    var y = e.y;
+    var ang = enemyTilt(e, state);
+    if (e.diveState === 'warn') {
+      // 震え（描画だけ。ルール上の位置は止まっている）: 振幅 3 px・30 Hz
+      x += Math.sin(vt * 2 * Math.PI * 30) * 3;
+      var g = S.glow && S.glow.red;
+      if (g) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.45 + 0.35 * Math.sin(vt * 30);
+        ctx.drawImage(g.img, x - e.radius * 2.2, y - e.radius * 2.2, e.radius * 4.4, e.radius * 4.4);
+        ctx.restore();
+      }
+    } else if (e.diveState === 'dive') {
+      // 残像: 来た道に向かって薄い複製を 3 つ
+      var sp = Math.sqrt((e.vx || 0) * (e.vx || 0) + (e.vy || 0) * (e.vy || 0)) || 1;
+      var ux = (e.vx || 0) / sp;
+      var uy = (e.vy || 0) / sp;
+      ctx.save();
+      for (var k = 3; k >= 1; k--) {
+        ctx.globalAlpha = 0.14 * (4 - k);
+        blitRot(ctx, spr, x - ux * k * 14, y - uy * k * 14, ang);
+      }
+      ctx.restore();
+    }
+    blitRot(ctx, spr, x, y, ang);
+    if (e.diveState === 'warn') {
+      var bob = Math.sin(vt * 24) * 2;
+      var ty = y - e.radius - 16 + bob;
+      ctx.save();
+      ctx.font = '900 ' + Math.round(20 + Math.min(10, e.radius * 0.3)) + 'px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(70,0,0,0.92)';
+      ctx.strokeText('！', e.x, ty);
+      ctx.fillStyle = (Math.floor(vt * 16) % 2) ? '#fff0b0' : '#ff5a3a';
+      ctx.fillText('！', e.x, ty);
+      ctx.restore();
+    }
+  }
+
+  // ------------------------------------------------------------ 針ミサイル（むずかしいのみ。配列は常に空でも安全）
+
+  // 予告線: 撃ち手の位置から狙い（群れの位置）へ向かう赤い点滅の線。撃ち手がいなければ描かない
+  function drawMissileWarns(ctx, state, vt) {
+    var list = state.missileWarns;
+    if (!list || list.length === 0) { return; }
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      var sh = null;
+      for (var j = 0; j < state.enemies.length; j++) { if (state.enemies[j].id === w.shooterId) { sh = state.enemies[j]; break; } }
+      if (!sh) { continue; }
+      var dur = w.fireAt - w.warnFrom;
+      var p = dur > 0 ? Math.max(0, Math.min(1, (state.t - w.warnFrom) / dur)) : 1;
+      var blink = 0.5 + 0.5 * Math.sin(vt * (12 + 26 * p));
+      var x0 = sh.x;
+      var y0 = sh.y + sh.radius;
+      var x1 = w.x;
+      var y1 = (w.y !== undefined) ? w.y : config.SWARM_Y;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -vt * 90;
+      ctx.globalAlpha = 0.3 + 0.35 * p + 0.3 * blink;
+      ctx.strokeStyle = '#ff2a1a';
+      ctx.lineWidth = 2 + 2 * p;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.setLineDash([]);
+      // 狙いの印（二重の輪）
+      ctx.globalAlpha = 0.5 + 0.4 * blink;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(x1, y1, 9 + 7 * (1 - p), 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x1, y1, 3, 0, TAU); ctx.fillStyle = '#ffd0c0'; ctx.fill();
+      // 撃ち手の砲口の光
+      ctx.globalAlpha = 0.4 + 0.5 * p;
+      ctx.fillStyle = '#ff7a50';
+      ctx.beginPath(); ctx.arc(x0, y0, 4 + 5 * p, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ミサイル本体: 赤い針（進行方向に尖る）・白い先端・煙の尾。向きは前コマの位置から現在位置への向き
+  function drawMissiles(ctx, state, vt) {
+    var list = state.missiles;
+    if (!list || list.length === 0) { return; }
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      var dx = (m.vx !== undefined) ? m.vx : (m.x - (m.prevX === undefined ? m.x : m.prevX));
+      var dy = (m.vy !== undefined) ? m.vy : (m.y - (m.prevY === undefined ? m.y : m.prevY));
+      if (Math.abs(dx) + Math.abs(dy) < 1e-6) { dx = 0; dy = 1; }
+      var ang = Math.atan2(dy, dx) - Math.PI / 2;   // 図形は「下向き」を基準に描く
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(ang);
+      // 煙の尾（後ろ = 図形の上側）
+      for (var k = 1; k <= 4; k++) {
+        ctx.globalAlpha = 0.34 - k * 0.07;
+        ctx.fillStyle = k < 3 ? '#ffb070' : '#c9c2bc';
+        ctx.beginPath();
+        ctx.arc(Math.sin(vt * 30 + k * 2) * 1.4, -9 - k * 7, 4.5 - k * 0.5 + k * 0.6, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      // 炎
+      ctx.fillStyle = (Math.floor(vt * 24 + i) % 2) ? '#ffe27a' : '#ff8a2a';
+      ctx.beginPath(); ctx.moveTo(-3, -9); ctx.lineTo(0, -17 - 3 * Math.sin(vt * 40 + i)); ctx.lineTo(3, -9); ctx.closePath(); ctx.fill();
+      // 本体（針）
+      ctx.beginPath();
+      ctx.moveTo(0, 12); ctx.lineTo(5, -2); ctx.lineTo(4, -10); ctx.lineTo(-4, -10); ctx.lineTo(-5, -2);
+      ctx.closePath();
+      ctx.fillStyle = '#d6281e';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#3a0808';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      // 先端と羽根
+      ctx.fillStyle = '#fff0d0';
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(2.4, 4); ctx.lineTo(-2.4, 4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#7a1010';
+      ctx.beginPath(); ctx.moveTo(-4, -10); ctx.lineTo(-8, -13); ctx.lineTo(-4, -4); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(4, -10); ctx.lineTo(8, -13); ctx.lineTo(4, -4); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    // 赤い光（点滅）
+    var gl = S.glow && S.glow.red;
+    if (gl) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.45 + 0.2 * Math.sin(vt * 24);
+      for (var q = 0; q < list.length; q++) { ctx.drawImage(gl.img, list[q].x - 20, list[q].y - 20, 40, 40); }
+      ctx.restore();
     }
   }
 
@@ -1336,7 +1442,8 @@
 
   var api = {
     init: init, blit: blit, blitScaled: blitScaled,
-    drawGates: drawGates, drawWGates: drawWGates, drawBoards: drawBoards, bossSway: bossSway,
+    drawGates: drawGates, drawWGates: drawWGates, bossSway: bossSway,
+    drawMissileWarns: drawMissileWarns, drawMissiles: drawMissiles, enemyTilt: enemyTilt,
     drawWarns: drawWarns, drawStings: drawStings, drawBossWeak: drawBossWeak, drawEnemies: drawEnemies,
     drawBullets: drawBullets, drawSwarm: drawSwarm, gateLabel: gateLabel,
     icon: icon, weaponName: weaponName,

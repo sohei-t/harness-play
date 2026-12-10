@@ -136,7 +136,7 @@
     burst(ev.x, ev.y, n, 70 * big, 230 * big, colors, 2, 4.6 * big, 0.45, 0.9);
     // 光る芯
     spawnParticle(ev.x, ev.y, 0, 0, 0.22, ev.kind === 'boss' ? 150 : (ev.kind === 'giant' ? 90 : 46), '#fff', 'gold', 0);
-    popup(ev.x, ev.y - 6, '+' + ev.maxHp, '#fff3a0', ev.kind === 'boss' ? 26 : (ev.kind === 'giant' ? 20 : 15));
+    popup(ev.x, ev.y - 6, '+' + (ev.points !== undefined ? ev.points : ev.maxHp), '#fff3a0', ev.kind === 'boss' ? 26 : (ev.kind === 'giant' ? 20 : 15));
     if (ev.kind === 'boss') {
       explosion(ev.x, ev.y, 90);
       explosion(ev.x - 80, ev.y + 10, 55);
@@ -290,6 +290,32 @@
   function stingHit(x, y) {
     burst(x, y, 12, 70, 220, ['#c070ff', '#e8b0ff', '#6a1fa0', '#ffffff'], 2, 4, 0.3, 0.6);
     stingHurt = 0.4;
+    screenFlash('#ff2a14', 0.32, 0.22);
+    shake(5, 0.3);
+  }
+
+  // ミサイルを撃ち落とした: 小さな爆発・「+点」（倍率後の points）・火花
+  function missileDown(ev) {
+    burst(ev.x, ev.y, 12, 70, 220, ['#ff7a3a', '#ffd23a', '#fff0c0', '#d8d0c8'], 2, 4, 0.3, 0.6);
+    spawnParticle(ev.x, ev.y, 0, 0, 0.2, 52, '#fff', 'gold', 0);
+    popup(ev.x, ev.y - 8, '+' + (ev.points | 0), '#ffd8a0', 17);
+  }
+
+  // 急降下の突入: 赤い火花
+  function diveGo(x, y) {
+    burst(x, y, 6, 50, 160, ['#ff6a3a', '#ffd0a0', '#ffffff'], 1.6, 3.2, 0.2, 0.4);
+  }
+
+  // ミサイル発射: 砲口の赤い光
+  function muzzleMissile(x, y) {
+    spawnParticle(x, y, 0, 0, 0.12, 30, '#fff', 'red', 0);
+    burst(x, y, 4, 40, 130, ['#ffb070', '#ffffff'], 1.6, 3, 0.15, 0.3);
+  }
+
+  // ミサイルを受けた: 毒針と同じ「赤いフラッシュ＋揺れ」。群れが赤く点滅し、「−N」は main が出す
+  function missileHit(x, y) {
+    burst(x, y, 14, 70, 230, ['#ff3b30', '#ff9a40', '#fff0c0', '#ffffff'], 2, 4, 0.3, 0.6);
+    hurt = 0.34;
     screenFlash('#ff2a14', 0.32, 0.22);
     shake(5, 0.3);
   }
@@ -746,7 +772,7 @@
   var api = {
     init: init, clear: clear, setQuality: setQuality, update: update,
     banner: banner, screenFlash: screenFlash, confetti: confetti, revealGate: revealGate, revealWGate: revealWGate,
-    bossBlast: bossBlast, crit: crit, stingHit: stingHit, summonBurst: summonBurst,
+    bossBlast: bossBlast, crit: crit, stingHit: stingHit, missileDown: missileDown, missileHit: missileHit, diveGo: diveGo, muzzleMissile: muzzleMissile, summonBurst: summonBurst,
     drawReveals: drawReveals, drawBanners: drawBanners, drawScreenFlash: drawScreenFlash, drawFeverEdge: drawFeverEdge,
     kill: kill, hit: hit, muzzle: muzzle, powerRing: powerRing, gainBurst: gainBurst, explosion: explosion, popup: popup, shake: shake, shakeBlast: shakeBlast, shakeBoss: shakeBoss, contact: contact,
     SHAKE_BLAST: SHAKE_BLAST, SHAKE_BOSS: SHAKE_BOSS,

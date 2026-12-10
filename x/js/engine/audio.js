@@ -17,6 +17,9 @@
   var lastCritAt = -1;       // クリティカル音は 0.1 秒に 1 回まで（S-18）
   var lastWarnAt = -1;       // 予告・毒針の発射音は同じ瞬間に何本重なっても 1 回にまとめる（同時発音の枠を守る）
   var lastFireAt = -1;
+  var lastDiveAt = -1;       // 急降下の予兆の羽音（S-20）は 0.1 秒に 1 回まで
+  var lastMWarnAt = -1;      // ミサイルの予告音（S-21）は 0.1 秒に 1 回まで
+  var lastMFireAt = -1;      // ミサイルの発射音（S-24）は 0.1 秒に 1 回まで
   var ROULETTE_DELAY = 0.3;  // ガチャの結果の音はルーレット（P-49 の 0.3 秒）が止まってから鳴らす
   var live = [];             // 予約・再生中の短い音のノード（画面遷移で取り消す。L-3）
   var laser = null;          // 持続音のノード { osc, osc2, gain }
@@ -494,12 +497,83 @@
     tone('triangle', 1319, 1319, 0.3, 0.3, d0 + 0.2);
   });
 
+  // ---- v1.2 追加音（S-20〜S-24）----
+
+  // S-20 急降下の予兆: 短い羽音（ノコギリ波 180 Hz に 30 Hz のトレモロ・0.3 秒）。0.1 秒に 1 回まで
+  var diveWarn = safe(function () {
+    var t = now();
+    if (lastDiveAt >= 0 && t - lastDiveAt < 0.1) { return; }
+    lastDiveAt = t;
+    if (voices + 2 > MAX_VOICES) { return; }
+    var dur = 0.3;
+    var osc = ctx.createOscillator();
+    var g = ctx.createGain();
+    var lfo = ctx.createOscillator();
+    var depth = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(30, t);
+    depth.gain.setValueAtTime(0.08, t);          // トレモロの深さ（音量が 30 Hz で揺れる）
+    lfo.connect(depth);
+    depth.connect(g.gain);
+    var f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 1400;
+    osc.connect(g);
+    g.connect(f);
+    f.connect(master);
+    voiceStart(); voiceStart();
+    var r1 = track(osc);
+    var r2 = track(lfo);
+    osc.onended = function () { untrack(r1); voiceEnd(); };
+    lfo.onended = function () { untrack(r2); voiceEnd(); };
+    osc.start(t); osc.stop(t + dur + 0.02);
+    lfo.start(t); lfo.stop(t + dur + 0.02);
+  });
+
+  // S-21 ミサイルの予告: 短い電子音（矩形波 1320 Hz・0.06 秒）。0.1 秒に 1 回まで
+  var missileWarn = safe(function () {
+    var t = now();
+    if (lastMWarnAt >= 0 && t - lastMWarnAt < 0.1) { return; }
+    lastMWarnAt = t;
+    tone('square', 1320, 1320, 0.06, 0.14, 0, 5200);
+  });
+
+  // S-24 ミサイルの発射: ノイズの「シュッ」＋低めの下降音。0.1 秒に 1 回まで
+  var missileFire = safe(function () {
+    var t = now();
+    if (lastMFireAt >= 0 && t - lastMFireAt < 0.1) { return; }
+    lastMFireAt = t;
+    noise(0.14, 0.2, 6000, 1200);
+    tone('sawtooth', 520, 260, 0.12, 0.14, 0, 2400);
+  });
+
+  // S-22 ミサイルの命中: 毒針の命中（S-17）と同じ音型を少し高く（360 → 160 Hz）
+  var missileHit = safe(function () {
+    tone('sawtooth', 360, 160, 0.2, 0.3, 0, 2000);
+    noise(0.1, 0.18, 1800, 360);
+  });
+
+  // S-23 ミサイルの撃墜: 高い破裂音（ノイズ 0.05 秒＋三角波 1200 → 1800 Hz）。コンボの「ピッ」（S-14）も重ねる
+  var missileDown = safe(function (combo) {
+    noise(0.05, 0.3, 5200, 1400);
+    tone('triangle', 1200, 1800, 0.08, 0.22);
+    if (combo >= 2) {
+      var f = comboPitch(combo);
+      tone('sine', f, f, 0.06, 0.15);
+    }
+  });
+
   var api = {
     init: init, unlock: unlock, tryResume: tryResume, isRunning: isRunning,
     setMuted: setMuted, setLaser: setLaser, cancelScheduled: cancelScheduled,
     shot: shot, kill: kill, contact: contact, gate: gate, wgate: wgate, pick: pick,
     comboPitch: comboPitch, comboUp: comboUp, feverStart: feverStart, feverEnd: feverEnd, bossWarning: bossWarning, bossWarn: bossWarn,
-    stingFire: stingFire, stingHit: stingHit, crit: crit, enrage: enrage, summon: summon, stars: stars, newRecord: newRecord, powerUp: powerUp, gameOver: gameOver, clear: clear, allClear: allClear,
+    stingFire: stingFire, stingHit: stingHit, crit: crit, enrage: enrage, summon: summon, diveWarn: diveWarn, missileWarn: missileWarn, missileFire: missileFire, missileHit: missileHit, missileDown: missileDown, stars: stars, newRecord: newRecord, powerUp: powerUp, gameOver: gameOver, clear: clear, allClear: allClear,
     isEnabled: function () { return enabled; }
   };
   if (IS_NODE) { module.exports = api; } else { BB.audio = api; }
